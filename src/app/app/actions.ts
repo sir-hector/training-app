@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
-import type { Workout } from "@/db/schema";
+import type { DailyCheckin, Workout } from "@/db/schema";
+import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
+import { checkinsRepo } from "@/lib/checkins-repo";
+import { getToday } from "@/lib/today/server";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
 import { workoutsRepo } from "@/lib/workouts-repo";
@@ -172,5 +175,85 @@ export async function deleteWorkout(workoutId: string): Promise<DeleteWorkoutRes
   }
 
   revalidatePath("/app");
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Daily check-ins
+// ---------------------------------------------------------------------------
+
+const checkinDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export type SaveCheckinState =
+  { status: "idle" } | CheckinFormError | { status: "success"; checkin: DailyCheckin };
+
+/** Record or replace the check-in for the submitted date (today or earlier). */
+export async function saveCheckin(
+  _prev: SaveCheckinState,
+  formData: FormData,
+): Promise<SaveCheckinState> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { status: "error", message: "You must be signed in." };
+  }
+
+  const parsed = parseCheckinForm({
+    date: formData.get("date"),
+    weightKg: formData.get("weightKg"),
+    sleep: formData.get("sleep"),
+    energy: formData.get("energy"),
+    soreness: formData.get("soreness"),
+  });
+  if (!parsed.ok) return parsed.error;
+
+  // "Today" in the user's timezone: a check-in is a report, not a plan.
+  const today = await getToday();
+  if (parsed.data.date > today) {
+    return {
+      status: "error",
+      message: "Please fix the highlighted fields.",
+      fieldErrors: { date: "You can't check in for a day that hasn't happened yet." },
+    };
+  }
+
+  const checkin = await checkinsRepo.upsert(session.user.id, parsed.data.date, parsed.data.values);
+  revalidatePath("/app");
+  revalidatePath("/app/stats");
+  return { status: "success", checkin };
+}
+
+export type GetCheckinResult =
+  { ok: true; checkin: DailyCheckin | null } | { ok: false; message: string };
+
+/** The signed-in user's check-in for a day, for the dialog's date picker. */
+export async function getCheckin(date: string): Promise<GetCheckinResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { ok: false, message: "You must be signed in." };
+  }
+  const parsed = checkinDateSchema.safeParse(date);
+  if (!parsed.success) {
+    return { ok: false, message: "Invalid date." };
+  }
+  return { ok: true, checkin: await checkinsRepo.get(session.user.id, parsed.data) };
+}
+
+export type DeleteCheckinResult = { ok: true } | { ok: false; message: string };
+
+export async function deleteCheckin(date: string): Promise<DeleteCheckinResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { ok: false, message: "You must be signed in." };
+  }
+  const parsed = checkinDateSchema.safeParse(date);
+  if (!parsed.success) {
+    return { ok: false, message: "Invalid date." };
+  }
+  const deleted = await checkinsRepo.delete(session.user.id, parsed.data);
+  if (!deleted) {
+    return { ok: false, message: "No check-in on that day." };
+  }
+  revalidatePath("/app");
+  revalidatePath("/app/stats");
   return { ok: true };
 }

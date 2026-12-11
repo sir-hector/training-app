@@ -1,27 +1,34 @@
 "use client";
 
 import { useOptimistic, useState } from "react";
-import type { Workout } from "@/db/schema";
+import type { DailyCheckin, Workout } from "@/db/schema";
 import type { GridDay } from "@/lib/calendar-grid";
 import { cn } from "@/lib/utils";
+import { CheckinDialog } from "./checkin-dialog";
 import { WorkoutCard } from "./workout-card";
 import { WorkoutDialog, type OptimisticChange } from "./workout-dialog";
 
 type Props = {
   day: GridDay;
   isToday: boolean;
+  /** "YYYY-MM-DD" of today, the latest day a check-in can be recorded for. */
+  todayIso: string;
   workouts: Workout[];
+  /** This day's daily check-in, if recorded. */
+  checkin?: DailyCheckin;
 };
 
 /**
  * One calendar cell. Clicking empty space adds a workout; clicking a card
- * edits it.
+ * edits it; clicking the check-in dot edits that day's check-in.
  */
-export function DayCell({ day, isToday, workouts }: Props) {
+export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Workout | undefined>(undefined);
   // Bumped on every open so the dialog remounts with a fresh form.
   const [session, setSession] = useState(0);
+  const [checkinOpen, setCheckinOpen] = useState(false);
+  const [checkinSession, setCheckinSession] = useState(0);
 
   // Optimistic view of this day's workouts. Reverts to the server data
   // (revalidated by the action) once the transition settles.
@@ -40,12 +47,16 @@ export function DayCell({ day, isToday, workouts }: Props) {
     setSession((n) => n + 1);
     setOpen(true);
   };
+  const openCheckin = () => {
+    setCheckinSession((n) => n + 1);
+    setCheckinOpen(true);
+  };
 
   return (
     <>
       <div
         role="gridcell"
-        aria-label={`${day.iso}, ${visible.length} workout${visible.length === 1 ? "" : "s"}`}
+        aria-label={`${day.iso}, ${visible.length} workout${visible.length === 1 ? "" : "s"}${checkin ? ", checked in" : ""}`}
         aria-current={isToday ? "date" : undefined}
         tabIndex={0}
         onClick={() => openDialog()}
@@ -62,14 +73,34 @@ export function DayCell({ day, isToday, workouts }: Props) {
           isToday && "border-brand ring-brand/25 ring-2",
         )}
       >
-        <span
-          className={cn(
-            "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums sm:text-sm",
-            isToday && "bg-brand text-brand-foreground",
+        <div className="flex items-center justify-between gap-1">
+          <span
+            className={cn(
+              "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums sm:text-sm",
+              isToday && "bg-brand text-brand-foreground",
+            )}
+          >
+            {day.day}
+          </span>
+          {checkin && (
+            <button
+              type="button"
+              aria-label={`Edit check-in for ${day.iso}`}
+              title="Checked in · edit"
+              // Don't let the click bubble to the cell (which adds a workout).
+              onClick={(e) => {
+                e.stopPropagation();
+                openCheckin();
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+              className="focus-visible:ring-ring/60 relative size-2 shrink-0 rounded-full outline-none focus-visible:ring-2 sm:size-2.5"
+            >
+              {/* Enlarge the hit area beyond the visual dot for touch. */}
+              <span className="absolute -inset-2.5" aria-hidden />
+              <span className="bg-brand block size-full rounded-full" aria-hidden />
+            </button>
           )}
-        >
-          {day.day}
-        </span>
+        </div>
         {visible.length > 0 && (
           <div className="flex min-w-0 flex-col gap-0.5">
             {visible.map((w) => (
@@ -88,6 +119,16 @@ export function DayCell({ day, isToday, workouts }: Props) {
         onOpenChange={setOpen}
         onOptimistic={applyOptimistic}
       />
+      {checkin && (
+        <CheckinDialog
+          key={`checkin-${checkinSession}`}
+          open={checkinOpen}
+          onOpenChange={setCheckinOpen}
+          today={todayIso}
+          initialDate={day.iso}
+          initial={checkin}
+        />
+      )}
     </>
   );
 }

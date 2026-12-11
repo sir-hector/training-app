@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { AppNav } from "@/components/app-nav";
+import { CheckinButton } from "@/components/calendar/checkin-button";
 import { MonthGrid } from "@/components/calendar/month-grid";
 import { MonthNav } from "@/components/calendar/month-nav";
 import { getMonthGrid } from "@/lib/calendar-grid";
+import { checkinsRepo } from "@/lib/checkins-repo";
 import { getToday } from "@/lib/today/server";
 import { workoutsRepo } from "@/lib/workouts-repo";
 
@@ -40,20 +42,24 @@ export default async function AppPage({
 
   // Fetch the whole visible range so padding days show their workouts too.
   const days = grid.weeks.flat();
-  const workouts = await workoutsRepo.listByDateRange(
-    session.user.id,
-    days[0].iso,
-    days[days.length - 1].iso,
-  );
+  const [workouts, checkins, todaysCheckin] = await Promise.all([
+    workoutsRepo.listByDateRange(session.user.id, days[0].iso, days[days.length - 1].iso),
+    checkinsRepo.listByDateRange(session.user.id, days[0].iso, days[days.length - 1].iso),
+    // Today may be outside the month being viewed.
+    checkinsRepo.get(session.user.id, todayIso),
+  ]);
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-5 px-3 py-4 sm:p-8">
       <header className="flex items-center justify-between gap-2">
         <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Training</h1>
-        <AppNav current="calendar" />
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <CheckinButton today={todayIso} todaysCheckin={todaysCheckin} />
+          <AppNav current="calendar" />
+        </div>
       </header>
       <MonthNav year={year} month={month} />
-      <MonthGrid grid={grid} todayIso={todayIso} workouts={workouts} />
+      <MonthGrid grid={grid} todayIso={todayIso} workouts={workouts} checkins={checkins} />
     </main>
   );
 }
