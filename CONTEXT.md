@@ -1,0 +1,94 @@
+# Training App
+
+A calendar-based training planner. Each user plans and tracks their own training; a user may also coach a small number of other users.
+
+## Language
+
+### People
+
+**User**:
+Anyone with an account. Every user has their own calendar, plans, and stats, whether or not they also coach.
+_Avoid_: Account, member, athlete
+
+**Trainer**:
+A user who coaches one or more students. A role a user has _in a coaching relationship_, not a kind of account.
+_Avoid_: Coach, admin
+
+**Student**:
+A user who is coached by a trainer. Every student is also a full user with their own calendar.
+_Avoid_: Athlete, client, trainee
+
+**Coaching relationship**:
+The link between one trainer and one student that lets the trainer see and plan the student's training. Either side can end it; a student has at most one active coaching relationship, and ended ones are kept as history.
+_Avoid_: Connection, subscription, team
+
+**Invite link**:
+A single-use, expiring link a trainer shares so that a user can accept them as their trainer.
+_Avoid_: Invitation code, referral
+
+**Coaching request**:
+A request a user sends to another user, by email address, asking them to become their trainer; it starts the coaching relationship only once the trainer accepts.
+_Avoid_: Follow request, application
+
+### Training
+
+**Workout**:
+One training session on one date in a user's calendar, with a type, optional notes, optional structure, and a done state.
+_Avoid_: Training, session, activity
+
+**Assigned workout**:
+A workout a trainer added to their student's calendar. It belongs to the student's calendar; the trainer may edit or delete it, but only the student marks it done.
+_Avoid_: Trainer workout, prescribed workout
+
+**Workout structure**:
+The optional detail of a workout: exercises with sets for strength work, repeats for intervals, or distance/duration for endurance.
+_Avoid_: Details, program
+
+**Plan**:
+A reusable multi-week program of plan days that can be applied to a calendar starting on a Monday.
+_Avoid_: Template, program, block
+
+**Plan day**:
+A workout inside a plan, placed by week and weekday rather than by date.
+_Avoid_: Plan workout, template day
+
+**Done**:
+A workout the user has completed. For strength workouts, done when every exercise is ticked.
+_Avoid_: Completed, finished, checked
+
+### Feedback
+
+**Workout feedback**:
+What a user reports about one done workout: effort, actual duration, pain, and a note. Always optional.
+_Avoid_: Log, review, rating
+
+**Effort**:
+How hard a workout felt, from 1 (very easy) to 10 (maximal).
+_Avoid_: RPE (in the UI), intensity, difficulty
+
+**Training load**:
+Effort multiplied by actual duration in minutes; summed per week to compare training volume across different kinds of workouts.
+_Avoid_: Volume, stress, TSS
+
+**Daily check-in**:
+A user's once-a-day report on their body: weight, sleep, energy, and soreness. Independent of whether they trained.
+_Avoid_: Wellness log, journal, diary
+
+**Readiness**:
+The combined picture of sleep, energy, and soreness from daily check-ins; a falling trend is a warning sign.
+_Avoid_: Recovery score, form
+
+**Flag**:
+A warning shown to a trainer next to a student: pain reported, readiness dropping, or no check-in for several days.
+_Avoid_: Alert, notification
+
+## Example dialogue
+
+> **Dev:** When Ola picks Marek as her trainer, does Marek get a new kind of account?
+> **Domain expert:** No. Marek is a normal **user** with his own calendar. The **coaching relationship** makes him Ola's **trainer** and her his **student**.
+> **Dev:** And Ola still plans her own **workouts**?
+> **Domain expert:** Yes, she's a full user too. Marek can additionally plan for her.
+
+## Flagged ambiguities
+
+- "Training" was used for both a single **workout** and a user's overall training. Use **workout** for the single session.
