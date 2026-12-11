@@ -1,0 +1,55 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { auth } from "@/auth";
+import { coaching } from "@/lib/coaching";
+
+const NOT_SIGNED_IN = "You must be signed in.";
+
+async function currentUserId(): Promise<string | null> {
+  const session = await auth();
+  return session?.user?.id ?? null;
+}
+
+export type InviteLinkResult =
+  { ok: true; url: string; expiresAt: string } | { ok: false; message: string };
+
+/**
+ * The public origin invite links are built on. Only ever `AUTH_URL`: the
+ * request's Host header is attacker-controlled, and a link built from it
+ * would send students to a look-alike site.
+ */
+function appOrigin(): string {
+  const url = process.env.AUTH_URL;
+  if (!url) throw new Error("AUTH_URL is not set; it is needed to build invite links.");
+  return new URL(url).origin;
+}
+
+/** A new single-use invite link for the signed-in user, as a trainer. */
+export async function createInviteLink(): Promise<InviteLinkResult> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const origin = appOrigin();
+  const { token, expiresAt } = await coaching.createInvite(userId);
+  return { ok: true, url: `${origin}/invite/${token}`, expiresAt: expiresAt.toISOString() };
+}
+
+export type ActionResult = { ok: true } | { ok: false; message: string };
+
+/** End a coaching relationship the signed-in user is on either side of. */
+export async function endCoaching(relationshipId: string): Promise<ActionResult> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const parsed = z.uuid().safeParse(relationshipId);
+  if (!parsed.success) return { ok: false, message: "Invalid request." };
+
+  const ended = await coaching.endRelationship(userId, parsed.data);
+  if (!ended) return { ok: false, message: "This coaching has already ended." };
+
+  // Settings, students and the Students link in every header.
+  revalidatePath("/app", "layout");
+  return { ok: true };
+}

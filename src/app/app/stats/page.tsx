@@ -63,7 +63,7 @@ export default async function StatsPage() {
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-6 px-3 py-4 sm:p-8">
       <header className="flex items-center justify-between gap-2">
         <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Stats</h1>
-        <AppNav current="stats" />
+        <AppNav current="stats" userId={session.user.id} />
       </header>
 
       <div className="grid grid-cols-3 gap-2 sm:gap-4">

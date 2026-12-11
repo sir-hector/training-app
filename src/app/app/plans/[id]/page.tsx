@@ -41,7 +41,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           <ChevronLeft className="size-4" aria-hidden />
           All plans
         </Link>
-        <AppNav current="plans" />
+        <AppNav current="plans" userId={session.user.id} />
       </header>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

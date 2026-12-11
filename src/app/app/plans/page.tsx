@@ -24,7 +24,7 @@ export default async function PlansPage() {
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-6 px-3 py-4 sm:p-8">
       <header className="flex items-center justify-between gap-2">
         <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Plans</h1>
-        <AppNav current="plans" />
+        <AppNav current="plans" userId={session.user.id} />
       </header>
 
       <p className="text-muted-foreground -mt-2 text-sm">

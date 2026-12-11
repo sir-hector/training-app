@@ -1,0 +1,86 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { AppNav } from "@/components/app-nav";
+import { EndCoachingButton } from "@/components/coaching/end-coaching-button";
+import { PersonRow } from "@/components/coaching/person-row";
+import { coaching } from "@/lib/coaching";
+import { displayName } from "@/lib/display-name";
+import { getUserTimeZone } from "@/lib/today/server";
+
+export const metadata: Metadata = {
+  title: "Students · Training App",
+};
+
+export default async function StudentsPage() {
+  // The proxy already redirects anonymous visitors; this is the real check.
+  const session = await auth();
+  if (!session) redirect("/?callbackUrl=/app/students");
+  const userId = session.user.id;
+
+  const [students, history, timeZone] = await Promise.all([
+    coaching.studentsOf(userId),
+    coaching.history(userId),
+    getUserTimeZone(),
+  ]);
+  const pastStudents = history.filter((r) => r.trainer.id === userId);
+
+  return (
+    <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-6 px-3 py-4 sm:p-8">
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Students</h1>
+        <AppNav current="students" userId={userId} />
+      </header>
+
+      {students.length === 0 ? (
+        <p className="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
+          No students yet.{" "}
+          <Link href="/app/settings" className="text-foreground underline underline-offset-4">
+            Create an invite link
+          </Link>{" "}
+          in Settings to coach someone.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2" aria-label="Your students">
+          {students.map((r) => (
+            <li key={r.id} className="bg-card rounded-xl border p-3 sm:p-4">
+              <PersonRow
+                person={r.student}
+                startedAt={r.startedAt}
+                endedAt={null}
+                timeZone={timeZone}
+              >
+                <EndCoachingButton
+                  relationshipId={r.id}
+                  otherName={displayName(r.student)}
+                  role="trainer"
+                />
+              </PersonRow>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {pastStudents.length > 0 && (
+        <section aria-labelledby="past-students-heading" className="flex flex-col gap-2">
+          <h2 id="past-students-heading" className="text-muted-foreground text-sm font-medium">
+            Past students
+          </h2>
+          <ul className="flex flex-col gap-2" aria-label="Past students">
+            {pastStudents.map((r) => (
+              <li key={r.id} className="bg-card rounded-xl border p-3 sm:p-4">
+                <PersonRow
+                  person={r.student}
+                  startedAt={r.startedAt}
+                  endedAt={r.endedAt}
+                  timeZone={timeZone}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </main>
+  );
+}
