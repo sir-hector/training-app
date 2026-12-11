@@ -29,7 +29,7 @@ export async function createTestSession(): Promise<string> {
 }
 
 export async function deleteTestUser(): Promise<void> {
-  // Sessions, workouts and plans cascade.
+  // Sessions, workouts, plans and check-ins cascade.
   await sql()`delete from users where id = ${E2E_USER_ID}`;
 }
 
@@ -41,4 +41,9 @@ export async function clearTestWorkouts(): Promise<void> {
 /** Start each plans test with no plans for the e2e user (plan days cascade). */
 export async function clearTestPlans(): Promise<void> {
   await sql()`delete from plans where user_id = ${E2E_USER_ID}`;
+}
+
+/** Start each check-in test with no daily check-ins for the e2e user. */
+export async function clearTestCheckins(): Promise<void> {
+  await sql()`delete from daily_checkins where user_id = ${E2E_USER_ID}`;
 }

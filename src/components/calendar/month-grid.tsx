@@ -1,4 +1,4 @@
-import type { Workout } from "@/db/schema";
+import type { DailyCheckin, Workout } from "@/db/schema";
 import { WEEKDAYS, type MonthGrid as MonthGridData } from "@/lib/calendar-grid";
 import { DayCell } from "./day-cell";
 
@@ -8,15 +8,18 @@ type Props = {
   todayIso: string;
   /** Workouts covering the whole grid range (incl. padding days). */
   workouts: Workout[];
+  /** Daily check-ins covering the same range. */
+  checkins: DailyCheckin[];
 };
 
-export function MonthGrid({ grid, todayIso, workouts }: Props) {
+export function MonthGrid({ grid, todayIso, workouts, checkins }: Props) {
   const byDay = new Map<string, Workout[]>();
   for (const w of workouts) {
     const list = byDay.get(w.date);
     if (list) list.push(w);
     else byDay.set(w.date, [w]);
   }
+  const checkinByDay = new Map(checkins.map((c) => [c.date, c]));
 
   return (
     <div className="flex flex-col gap-1">
@@ -40,7 +43,9 @@ export function MonthGrid({ grid, todayIso, workouts }: Props) {
             key={day.iso}
             day={day}
             isToday={day.iso === todayIso}
+            todayIso={todayIso}
             workouts={byDay.get(day.iso) ?? []}
+            checkin={checkinByDay.get(day.iso)}
           />
         ))}
       </div>
