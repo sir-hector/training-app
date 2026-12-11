@@ -7,12 +7,19 @@ import { AppNav } from "@/components/app-nav";
 import { ReadinessChart } from "@/components/stats/readiness-chart";
 import { StatTile } from "@/components/stats/stat-tile";
 import { TypeBreakdown } from "@/components/stats/type-breakdown";
+import { LoadChart } from "@/components/stats/load-chart";
 import { WeeklyChart } from "@/components/stats/weekly-chart";
 import { WeightChart } from "@/components/stats/weight-chart";
 import { CHECKIN_SCALES } from "@/lib/checkin-form";
 import { lastDaysRange, rollingAverage, seriesOf, trend } from "@/lib/checkin-stats";
 import { checkinsRepo } from "@/lib/checkins-repo";
-import { computeWorkoutStats, lastWeeksRange, totalsOf } from "@/lib/workout-stats";
+import {
+  computeWorkoutStats,
+  lastWeeksRange,
+  loadSpike,
+  totalsOf,
+  weeklyTrainingLoad,
+} from "@/lib/workout-stats";
 import { workoutsRepo } from "@/lib/workouts-repo";
 
 export const metadata: Metadata = {
@@ -44,6 +51,8 @@ export default async function StatsPage() {
     const points = seriesOf(checkins, key);
     return { key, points, trend: trend(points, today) };
   });
+  const load = weeklyTrainingLoad(workouts, range);
+  const spike = loadSpike(load);
 
   const thisWeek = stats.weeks[stats.weeks.length - 1];
   const lastFour = totalsOf(stats.weeks.slice(-4));
@@ -80,6 +89,10 @@ export default async function StatsPage() {
 
       <div className="bg-card rounded-xl border p-3 sm:p-5">
         <WeeklyChart weeks={stats.weeks} currentWeekStart={thisWeek.start} />
+      </div>
+
+      <div className="bg-card rounded-xl border p-3 sm:p-5">
+        <LoadChart weeks={load} currentWeekStart={thisWeek.start} spike={spike} />
       </div>
 
       <div className="bg-card rounded-xl border p-3 sm:p-5">
