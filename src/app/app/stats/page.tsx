@@ -2,10 +2,16 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getToday } from "@/lib/today/server";
+import Link from "next/link";
 import { AppNav } from "@/components/app-nav";
+import { ReadinessChart } from "@/components/stats/readiness-chart";
 import { StatTile } from "@/components/stats/stat-tile";
 import { TypeBreakdown } from "@/components/stats/type-breakdown";
 import { WeeklyChart } from "@/components/stats/weekly-chart";
+import { WeightChart } from "@/components/stats/weight-chart";
+import { CHECKIN_SCALES } from "@/lib/checkin-form";
+import { lastDaysRange, rollingAverage, seriesOf, trend } from "@/lib/checkin-stats";
+import { checkinsRepo } from "@/lib/checkins-repo";
 import { computeWorkoutStats, lastWeeksRange, totalsOf } from "@/lib/workout-stats";
 import { workoutsRepo } from "@/lib/workouts-repo";
 
@@ -14,6 +20,8 @@ export const metadata: Metadata = {
 };
 
 const WEEKS = 12;
+/** Check-in trends cover a shorter window: daily points get crowded. */
+const CHECKIN_WEEKS = 8;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -25,8 +33,17 @@ export default async function StatsPage() {
   // Same "today" as the calendar: the user's timezone (see lib/today).
   const today = await getToday();
   const range = lastWeeksRange(today, WEEKS);
-  const workouts = await workoutsRepo.listByDateRange(session.user.id, range.from, range.to);
+  const checkinRange = lastDaysRange(today, CHECKIN_WEEKS);
+  const [workouts, checkins] = await Promise.all([
+    workoutsRepo.listByDateRange(session.user.id, range.from, range.to),
+    checkinsRepo.listByDateRange(session.user.id, checkinRange.from, checkinRange.to),
+  ]);
   const stats = computeWorkoutStats(workouts, { ...range, today });
+  const weight = seriesOf(checkins, "weightKg");
+  const readiness = CHECKIN_SCALES.map((key) => {
+    const points = seriesOf(checkins, key);
+    return { key, points, trend: trend(points, today) };
+  });
 
   const thisWeek = stats.weeks[stats.weeks.length - 1];
   const lastFour = totalsOf(stats.weeks.slice(-4));
@@ -73,6 +90,54 @@ export default async function StatsPage() {
         Last {WEEKS} weeks: {plural(stats.totals.done, "workout")} done of {stats.totals.planned}{" "}
         planned. Workouts from today on never count as missed.
       </p>
+
+      <div className="bg-card rounded-xl border p-3 sm:p-5">
+        <WeightChart
+          points={weight}
+          average={rollingAverage(weight)}
+          range={checkinRange}
+          weeks={CHECKIN_WEEKS}
+        />
+      </div>
+
+      <section
+        aria-labelledby="readiness"
+        className="bg-card flex flex-col gap-4 rounded-xl border p-3 sm:p-5"
+      >
+        <div className="flex flex-col gap-0.5">
+          <h2
+            id="readiness"
+            className="font-heading text-base font-semibold tracking-tight sm:text-lg"
+          >
+            Readiness
+          </h2>
+          <p className="text-muted-foreground text-xs sm:text-sm">
+            Sleep, energy and soreness from your daily check-ins, last {CHECKIN_WEEKS} weeks.
+          </p>
+        </div>
+        {checkins.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            No check-ins yet.{" "}
+            <Link href="/app" className="hover:text-foreground underline underline-offset-4">
+              Record a check-in
+            </Link>{" "}
+            to see how your readiness moves.
+          </p>
+        ) : (
+          <div className="grid gap-5 sm:grid-cols-3 sm:gap-6">
+            {readiness.map((r) => (
+              <ReadinessChart
+                key={r.key}
+                scale={r.key}
+                points={r.points}
+                trend={r.trend}
+                range={checkinRange}
+                weeks={CHECKIN_WEEKS}
+              />
+            ))}
+          </div>
+        )}
+      </section>
     </main>
   );
 }
