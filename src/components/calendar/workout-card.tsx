@@ -1,7 +1,7 @@
 "use client";
 
 import { useOptimistic, useTransition } from "react";
-import { Check } from "lucide-react";
+import { Check, Flame } from "lucide-react";
 import { setWorkoutDone } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
 import { summarizeWithProgress } from "@/lib/workout-structure";
@@ -19,6 +19,15 @@ export function WorkoutCard({ workout, onEdit }: Props) {
   const Icon = meta.icon;
   const summary = workout.structure ? summarizeWithProgress(workout.structure) : null;
   const heading = summary ? `${meta.label} · ${summary}` : meta.label;
+  // Feedback only shows on done workouts (it survives un-marking, hidden).
+  const effort = workout.done ? workout.effort : null;
+  const pain = workout.done && workout.pain;
+  const painLabel = pain
+    ? `Pain reported${workout.painLocation ? `: ${workout.painLocation}` : ""}`
+    : null;
+  const feedbackLabel = [effort !== null && `effort ${effort}`, pain && "pain"]
+    .filter(Boolean)
+    .join(", ");
 
   // Flip immediately; React drops the optimistic value when the transition
   // ends and the revalidated server data (or the unchanged prop, on error)
@@ -47,7 +56,7 @@ export function WorkoutCard({ workout, onEdit }: Props) {
         onEdit();
       }}
       className={cn(
-        "group/card cursor-pointer hover:brightness-95",
+        "group/card relative cursor-pointer hover:brightness-95",
         "flex min-w-0 items-center gap-1 rounded-md px-0.5 py-0.5 text-[0.65rem] leading-tight font-medium transition-opacity sm:px-1 sm:text-xs",
         meta.cardClass,
         done && "opacity-55",
@@ -97,7 +106,7 @@ export function WorkoutCard({ workout, onEdit }: Props) {
       <Icon className="hidden size-3 shrink-0 sm:size-3.5 pointer-fine:block" aria-hidden />
       <button
         type="button"
-        aria-label={`Edit ${heading}${workout.notes ? `: ${workout.notes}` : ""}`}
+        aria-label={`Edit ${heading}${workout.notes ? `: ${workout.notes}` : ""}${feedbackLabel ? ` (${feedbackLabel})` : ""}`}
         onClick={(e) => {
           e.stopPropagation();
           onEdit();
@@ -114,6 +123,29 @@ export function WorkoutCard({ workout, onEdit }: Props) {
           <span className="block truncate text-[0.65rem] font-normal opacity-75">{summary}</span>
         )}
       </button>
+      {effort !== null && (
+        <span
+          data-slot="effort-badge"
+          role="img"
+          aria-label={`Effort ${effort} of 10`}
+          title={`Effort ${effort} of 10`}
+          // Phone cells are ~46px wide: number only there, flame from `sm` up.
+          className="bg-foreground/10 inline-flex h-3.5 shrink-0 items-center gap-px rounded-sm px-0.5 text-[0.6rem] leading-none font-semibold tabular-nums sm:h-4 sm:px-1"
+        >
+          <Flame className="hidden size-2.5 sm:block" aria-hidden />
+          {effort}
+        </span>
+      )}
+      {painLabel && (
+        <span
+          data-slot="pain-marker"
+          role="img"
+          aria-label={painLabel}
+          title={painLabel}
+          // Phone: pinned to the card's corner so it costs no width; desktop: in the row.
+          className="bg-destructive ring-background absolute -top-0.5 -right-0.5 inline-block size-2 shrink-0 rounded-full ring-1 sm:static sm:size-2.5"
+        />
+      )}
     </div>
   );
 }

@@ -85,6 +85,10 @@ test("mark done from the edit dialog", async ({ page }) => {
   const editDialog = page.getByRole("dialog", { name: "Edit workout" });
   await expect(editDialog.getByText("Planned")).toBeVisible();
   await editDialog.getByRole("button", { name: "Mark as done" }).click();
+  // One tap marks it done; the dialog stays open and asks how it went (#31).
+  await expect(editDialog.getByText(/^Done on /)).toBeVisible();
+  await expect(editDialog.getByRole("radiogroup", { name: "Effort" })).toBeVisible();
+  await editDialog.getByRole("button", { name: "Cancel" }).click();
   await expect(editDialog).toBeHidden();
   await expect(cell.getByRole("checkbox", { name: "Mark Run as not done" })).toHaveAttribute(
     "aria-checked",

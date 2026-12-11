@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { useWorkoutFields, WorkoutFields } from "@/components/workout-form/workout-fields";
+import { WorkoutFeedbackSection } from "./workout-feedback-section";
 import {
   exerciseProgress,
   summarizeSets,
@@ -123,8 +124,11 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
 
   // Mark done / not done straight from the dialog: the obvious place on every
   // device, since the card's own toggle is small (and hover-only on desktop).
+  // Marking done keeps the dialog open with "How did it go?" expanded, so
+  // feedback is one more tap away; un-marking closes it as before.
   const [toggling, startToggle] = useTransition();
   const [toggleError, setToggleError] = useState<string | null>(null);
+  const [justMarkedDone, setJustMarkedDone] = useState(false);
   const toggleDone = () => {
     if (!workout) return;
     const next = !workout.done;
@@ -135,8 +139,9 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
         workout: { ...workout, done: next, completedAt: next ? new Date() : null },
       });
       const result = await setWorkoutDone(workout.id, next);
-      if (result.ok) onOpenChange(false);
-      else setToggleError(result.message);
+      if (!result.ok) setToggleError(result.message);
+      else if (next) setJustMarkedDone(true);
+      else onOpenChange(false);
     });
   };
 
@@ -241,6 +246,16 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
               <p role="alert" className="text-destructive text-sm">
                 {toggleError}
               </p>
+            )}
+            {workout?.done && (
+              <WorkoutFeedbackSection
+                // Remount when done flips so the section starts fresh (and
+                // expanded) right after "Mark as done".
+                key={justMarkedDone ? "just-done" : "done"}
+                workout={workout}
+                defaultOpen={justMarkedDone}
+                disabled={busy}
+              />
             )}
             {workout && progress && exercises.length > 0 && (
               <section
