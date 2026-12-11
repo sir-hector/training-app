@@ -43,6 +43,13 @@
       "when": 1797002163952,
       "tag": "0005_workout_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797072869975,
+      "tag": "0006_coaching",
+      "breakpoints": true
     }
   ]
 }

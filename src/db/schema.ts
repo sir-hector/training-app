@@ -14,6 +14,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
@@ -251,3 +252,52 @@ export const dailyCheckins = pgTable(
 
 export type DailyCheckin = typeof dailyCheckins.$inferSelect;
 export type NewDailyCheckin = typeof dailyCheckins.$inferInsert;
+
+// ---------------------------------------------------------------------------
+// Coaching: a user (the trainer) coaches another user (the student). See
+// CONTEXT.md and docs/adr/0001-coaching-relationships.md.
+// ---------------------------------------------------------------------------
+
+export const coachingRelationships = pgTable(
+  "coaching_relationships",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    trainerId: text("trainer_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    /** Null while the relationship is active; ended ones are kept as history. */
+    endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+  },
+  (t) => [
+    // A student has at most one active trainer.
+    uniqueIndex("coaching_relationships_active_student_idx")
+      .on(t.studentId)
+      .where(sql`${t.endedAt} is null`),
+    index("coaching_relationships_trainer_id_idx").on(t.trainerId),
+    check("coaching_relationships_not_self", sql`${t.trainerId} <> ${t.studentId}`),
+  ],
+);
+
+export const coachingInvites = pgTable(
+  "coaching_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    trainerId: text("trainer_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** SHA-256 of the token; the token itself is only ever in the link. */
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true, mode: "date" }),
+    usedBy: text("used_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [index("coaching_invites_trainer_id_idx").on(t.trainerId)],
+);
+
+export type CoachingRelationship = typeof coachingRelationships.$inferSelect;
+export type CoachingInvite = typeof coachingInvites.$inferSelect;
