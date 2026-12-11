@@ -7,6 +7,7 @@ import type { DailyCheckin, Workout } from "@/db/schema";
 import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { getToday } from "@/lib/today/server";
+import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedback";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
 import { workoutsRepo } from "@/lib/workouts-repo";
@@ -121,7 +122,11 @@ export async function setExerciseDone(
   return { ok: true, workout: updated };
 }
 
-/** Same state shape as create so the dialog can use either action. */
+/**
+ * Same state shape as create so the dialog can use either action. Reads only
+ * the workout's own fields: the feedback section lives in the same form (via
+ * a per-button `formAction`), so its fields arrive here too and are ignored.
+ */
 export async function updateWorkout(
   _prev: CreateWorkoutState,
   formData: FormData,
@@ -256,4 +261,45 @@ export async function deleteCheckin(date: string): Promise<DeleteCheckinResult> 
   revalidatePath("/app");
   revalidatePath("/app/stats");
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Workout feedback
+// ---------------------------------------------------------------------------
+
+export type SaveFeedbackState =
+  | { status: "idle" }
+  | { status: "error"; message: string; fieldErrors?: FeedbackFieldErrors }
+  | { status: "success"; workout: Workout };
+
+/**
+ * Save workout feedback (effort, duration, pain, note) on a done workout.
+ * Every field is optional, so an empty submit clears it.
+ */
+export async function saveWorkoutFeedback(
+  _prev: SaveFeedbackState,
+  formData: FormData,
+): Promise<SaveFeedbackState> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { status: "error", message: "You must be signed in." };
+  }
+
+  const id = z.uuid().safeParse(formData.get("workoutId"));
+  if (!id.success) {
+    return { status: "error", message: "Invalid request." };
+  }
+  const parsed = parseFeedbackForm(formData);
+  if (!parsed.ok) {
+    return { status: "error", message: parsed.message, fieldErrors: parsed.fieldErrors };
+  }
+
+  const updated = await workoutsRepo.setFeedback(session.user.id, id.data, parsed.data);
+  if (!updated) {
+    return { status: "error", message: "Mark the workout as done first." };
+  }
+
+  revalidatePath("/app");
+  revalidatePath("/app/stats");
+  return { status: "success", workout: updated };
 }

@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { workouts, type Workout } from "@/db/schema";
+import type { WorkoutFeedback } from "@/lib/workout-feedback";
 import type { WorkoutStructure } from "@/lib/workout-structure";
 import type { WorkoutType } from "@/lib/workout-types";
 
@@ -164,6 +165,40 @@ export const workoutsRepo = {
           sql`jsonb_array_length(${workouts.structure} -> 'exercises') > ${index}::integer`,
         ),
       )
+      .returning();
+    return row ?? null;
+  },
+
+  /**
+   * Record workout feedback (effort, actual duration, pain, note) on a
+   * **done** workout. Every field may be null/false, so passing
+   * `EMPTY_FEEDBACK` clears it. One UPDATE scoped by user, id and
+   * `done = true`: returns null (nothing written) both when the workout isn't
+   * this user's and when it isn't done, since neither case should reveal
+   * which it was. Validate with `workout-feedback` before calling; the DB
+   * additionally checks the effort and duration ranges.
+   *
+   * Un-marking a workout done (`setDone(false)`, or unticking an exercise
+   * via `setExerciseDone`) deliberately keeps the feedback. Unticking one
+   * exercise un-marks a whole strength workout, so wiping feedback there
+   * would lose data on a mis-tap. Hidden feedback has no visible effect until
+   * the workout is marked done again.
+   */
+  async setFeedback(
+    userId: string,
+    id: string,
+    feedback: WorkoutFeedback,
+  ): Promise<Workout | null> {
+    const [row] = await db
+      .update(workouts)
+      .set({
+        effort: feedback.effort,
+        actualDurationMin: feedback.actualDurationMin,
+        pain: feedback.pain,
+        painLocation: feedback.pain ? normalizeNotes(feedback.painLocation) : null,
+        feedbackNote: normalizeNotes(feedback.feedbackNote),
+      })
+      .where(and(eq(workouts.userId, userId), eq(workouts.id, id), eq(workouts.done, true)))
       .returning();
     return row ?? null;
   },
