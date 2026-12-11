@@ -1,0 +1,252 @@
+/**
+ * Integration tests against a real Postgres (see workouts-repo's test).
+ * Users A (trainer), B (student) and C (bystander) are throwaway and deleted
+ * afterwards; invites and relationships cascade.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq, inArray, or } from "drizzle-orm";
+import { db } from "@/db";
+import { coachingInvites, coachingRelationships, users } from "@/db/schema";
+import { coaching } from "./index";
+import { hashToken } from "./token";
+
+const run = crypto.randomUUID().slice(0, 8);
+const userA = `test-ca-${run}`;
+const userB = `test-cb-${run}`;
+const userC = `test-cc-${run}`;
+const all = [userA, userB, userC];
+
+beforeAll(async () => {
+  await db.insert(users).values([
+    { id: userA, email: `${userA}@test.invalid`, name: "Trainer A" },
+    { id: userB, email: `${userB}@test.invalid`, name: null },
+    { id: userC, email: `${userC}@test.invalid`, name: "User C" },
+  ]);
+});
+
+afterAll(async () => {
+  await db.delete(users).where(inArray(users.id, all));
+});
+
+beforeEach(async () => {
+  await db
+    .delete(coachingRelationships)
+    .where(
+      or(
+        inArray(coachingRelationships.trainerId, all),
+        inArray(coachingRelationships.studentId, all),
+      ),
+    );
+  await db.delete(coachingInvites).where(inArray(coachingInvites.trainerId, all));
+});
+
+async function expire(token: string) {
+  await db
+    .update(coachingInvites)
+    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .where(eq(coachingInvites.tokenHash, hashToken(token)));
+}
+
+async function inviteRow(token: string) {
+  const [row] = await db
+    .select()
+    .from(coachingInvites)
+    .where(eq(coachingInvites.tokenHash, hashToken(token)));
+  return row;
+}
+
+describe("invites", () => {
+  it("createInvite stores only the hash, valid for 7 days", async () => {
+    const { token, expiresAt } = await coaching.createInvite(userA);
+    const row = await inviteRow(token);
+    expect(row.trainerId).toBe(userA);
+    expect(row.tokenHash).not.toBe(token);
+    expect(row.usedAt).toBeNull();
+    const days = (expiresAt.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(6.9);
+    expect(days).toBeLessThanOrEqual(7);
+  });
+
+  it("previewInvite shows the trainer without consuming the token", async () => {
+    const { token } = await coaching.createInvite(userA);
+    const preview = await coaching.previewInvite(userB, token);
+    expect(preview).toMatchObject({
+      ok: true,
+      trainer: { id: userA, name: "Trainer A", email: `${userA}@test.invalid` },
+    });
+    expect((await inviteRow(token)).usedAt).toBeNull();
+    expect(await coaching.activeTrainerOf(userB)).toBeNull();
+  });
+
+  it("acceptInvite starts the relationship and marks the invite used", async () => {
+    const { token } = await coaching.createInvite(userA);
+    const result = await coaching.acceptInvite(userB, token);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.relationship.trainer.id).toBe(userA);
+    expect(result.relationship.student).toEqual({
+      id: userB,
+      name: null,
+      email: `${userB}@test.invalid`,
+    });
+    expect(result.relationship.endedAt).toBeNull();
+
+    const row = await inviteRow(token);
+    expect(row.usedAt).toBeInstanceOf(Date);
+    expect(row.usedBy).toBe(userB);
+
+    const trainer = await coaching.activeTrainerOf(userB);
+    expect(trainer?.id).toBe(result.relationship.id);
+    const students = await coaching.studentsOf(userA);
+    expect(students.map((s) => s.student.id)).toEqual([userB]);
+  });
+
+  it("rejects malformed, unknown, used, expired and own tokens", async () => {
+    expect(await coaching.previewInvite(userB, "nope")).toEqual({ ok: false, reason: "not_found" });
+    expect(await coaching.acceptInvite(userB, "nope")).toEqual({ ok: false, reason: "not_found" });
+    const unknown = "A".repeat(43);
+    expect(await coaching.previewInvite(userB, unknown)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await coaching.acceptInvite(userB, unknown)).toEqual({ ok: false, reason: "not_found" });
+
+    const { token } = await coaching.createInvite(userA);
+    expect(await coaching.previewInvite(userA, token)).toEqual({ ok: false, reason: "own_link" });
+    expect(await coaching.acceptInvite(userA, token)).toEqual({ ok: false, reason: "own_link" });
+    expect((await inviteRow(token)).usedAt).toBeNull();
+
+    expect((await coaching.acceptInvite(userB, token)).ok).toBe(true);
+    expect(await coaching.previewInvite(userC, token)).toEqual({ ok: false, reason: "used" });
+    expect(await coaching.acceptInvite(userC, token)).toEqual({ ok: false, reason: "used" });
+    expect(await coaching.activeTrainerOf(userC)).toBeNull();
+
+    const stale = await coaching.createInvite(userA);
+    await expire(stale.token);
+    expect(await coaching.previewInvite(userC, stale.token)).toEqual({
+      ok: false,
+      reason: "expired",
+    });
+    expect(await coaching.acceptInvite(userC, stale.token)).toEqual({
+      ok: false,
+      reason: "expired",
+    });
+    expect((await inviteRow(stale.token)).usedAt).toBeNull();
+  });
+
+  it("refuses a second trainer while coached, and leaves that invite unused", async () => {
+    const first = await coaching.createInvite(userA);
+    expect((await coaching.acceptInvite(userB, first.token)).ok).toBe(true);
+
+    const second = await coaching.createInvite(userC);
+    expect(await coaching.previewInvite(userB, second.token)).toEqual({
+      ok: false,
+      reason: "already_coached",
+    });
+    expect(await coaching.acceptInvite(userB, second.token)).toEqual({
+      ok: false,
+      reason: "already_coached",
+    });
+    // The CTE rolled back: the invite can still be used after ending.
+    expect((await inviteRow(second.token)).usedAt).toBeNull();
+    expect((await coaching.activeTrainerOf(userB))?.trainer.id).toBe(userA);
+
+    const current = await coaching.activeTrainerOf(userB);
+    expect(await coaching.endRelationship(userB, current!.id)).toBe(true);
+    const accepted = await coaching.acceptInvite(userB, second.token);
+    expect(accepted.ok).toBe(true);
+    expect((await coaching.activeTrainerOf(userB))?.trainer.id).toBe(userC);
+  });
+
+  it("a trainer can coach several students; an invite serves one of them", async () => {
+    const one = await coaching.createInvite(userA);
+    const two = await coaching.createInvite(userA);
+    expect((await coaching.acceptInvite(userB, one.token)).ok).toBe(true);
+    expect((await coaching.acceptInvite(userC, two.token)).ok).toBe(true);
+    const students = await coaching.studentsOf(userA);
+    expect(students.map((s) => s.student.id).sort()).toEqual([userB, userC].sort());
+  });
+});
+
+describe("ending and history", () => {
+  async function coach(trainerId: string, studentId: string) {
+    const { token } = await coaching.createInvite(trainerId);
+    const result = await coaching.acceptInvite(studentId, token);
+    if (!result.ok) throw new Error(`accept failed: ${result.reason}`);
+    return result.relationship;
+  }
+
+  it("either side can end it; it then shows as history for both", async () => {
+    const byStudent = await coach(userA, userB);
+    expect(await coaching.endRelationship(userB, byStudent.id)).toBe(true);
+    expect(await coaching.activeTrainerOf(userB)).toBeNull();
+    expect(await coaching.studentsOf(userA)).toEqual([]);
+
+    const byTrainer = await coach(userA, userB);
+    expect(await coaching.endRelationship(userA, byTrainer.id)).toBe(true);
+    expect(await coaching.activeTrainerOf(userB)).toBeNull();
+
+    const forStudent = await coaching.history(userB);
+    expect(forStudent.map((r) => r.id)).toEqual([byTrainer.id, byStudent.id]);
+    expect(forStudent.every((r) => r.endedAt instanceof Date)).toBe(true);
+    const forTrainer = await coaching.history(userA);
+    expect(forTrainer.map((r) => r.id)).toEqual([byTrainer.id, byStudent.id]);
+    expect(await coaching.history(userC)).toEqual([]);
+  });
+
+  it("ending twice, or ending an unknown id, is a no-op", async () => {
+    const rel = await coach(userA, userB);
+    expect(await coaching.endRelationship(userA, rel.id)).toBe(true);
+    expect(await coaching.endRelationship(userA, rel.id)).toBe(false);
+    expect(await coaching.endRelationship(userB, rel.id)).toBe(false);
+    expect(await coaching.endRelationship(userA, crypto.randomUUID())).toBe(false);
+    const [row] = await db
+      .select()
+      .from(coachingRelationships)
+      .where(eq(coachingRelationships.id, rel.id));
+    expect(row.endedAt).not.toBeNull();
+  });
+
+  it("CRITICAL: a bystander can neither end nor read a relationship", async () => {
+    const rel = await coach(userA, userB);
+    expect(await coaching.endRelationship(userC, rel.id)).toBe(false);
+    expect((await coaching.activeTrainerOf(userB))?.id).toBe(rel.id);
+    expect(await coaching.studentsOf(userC)).toEqual([]);
+    expect(await coaching.activeTrainerOf(userC)).toBeNull();
+    expect(await coaching.history(userC)).toEqual([]);
+    expect(await coaching.calendarAccess(userC, userB)).toBeNull();
+    expect(await coaching.calendarAccess(userC, userA)).toBeNull();
+  });
+
+  it("calendarAccess: owner always, trainer only while active, never the student", async () => {
+    expect(await coaching.calendarAccess(userA, userA)).toBe("owner");
+    expect(await coaching.calendarAccess(userB, userB)).toBe("owner");
+    expect(await coaching.calendarAccess(userA, userB)).toBeNull();
+
+    const rel = await coach(userA, userB);
+    expect(await coaching.calendarAccess(userA, userB)).toBe("trainer");
+    // The student does not get the trainer's calendar.
+    expect(await coaching.calendarAccess(userB, userA)).toBeNull();
+    expect(await coaching.calendarAccess(userA, userA)).toBe("owner");
+
+    await coaching.endRelationship(userB, rel.id);
+    expect(await coaching.calendarAccess(userA, userB)).toBeNull();
+    expect(await coaching.calendarAccess(userB, userB)).toBe("owner");
+  });
+
+  it("the database rejects self-coaching and two active trainers", async () => {
+    // drizzle wraps driver errors; the Postgres code is on the cause.
+    const pgCode = (p: Promise<unknown>) =>
+      p.then(
+        () => null,
+        (e: { cause?: { code?: string } }) => e.cause?.code ?? null,
+      );
+    await expect(
+      pgCode(db.insert(coachingRelationships).values({ trainerId: userA, studentId: userA })),
+    ).resolves.toBe("23514"); // check_violation
+    await coach(userA, userB);
+    await expect(
+      pgCode(db.insert(coachingRelationships).values({ trainerId: userC, studentId: userB })),
+    ).resolves.toBe("23505"); // unique_violation
+  });
+});
