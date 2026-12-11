@@ -6,11 +6,14 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
@@ -177,3 +180,54 @@ export const planDays = pgTable(
 
 export type Plan = typeof plans.$inferSelect;
 export type PlanDay = typeof planDays.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Daily check-ins: a user's once-a-day report on their body (see CONTEXT.md).
+// ---------------------------------------------------------------------------
+
+export const CHECKIN_WEIGHT_MIN_KG = 20;
+export const CHECKIN_WEIGHT_MAX_KG = 400;
+
+export const dailyCheckins = pgTable(
+  "daily_checkins",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Day precision, stored as a DATE; read/written as "YYYY-MM-DD". */
+    date: date("date", { mode: "string" }).notNull(),
+    /** Body weight, one decimal, 20–400. */
+    weightKg: numeric("weight_kg", { precision: 5, scale: 1, mode: "number" }),
+    /** 1 (poor) … 5 (great). */
+    sleep: smallint("sleep"),
+    /** 1 (drained) … 5 (great). */
+    energy: smallint("energy"),
+    /** 1 (none) … 5 (very sore). */
+    soreness: smallint("soreness"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    // One check-in per user per day; also the lookup index for a date range.
+    unique("daily_checkins_user_id_date_unique").on(t.userId, t.date),
+    check(
+      "daily_checkins_weight_kg_range",
+      sql`${t.weightKg} between ${sql.raw(String(CHECKIN_WEIGHT_MIN_KG))} and ${sql.raw(String(CHECKIN_WEIGHT_MAX_KG))}`,
+    ),
+    check("daily_checkins_sleep_range", sql`${t.sleep} between 1 and 5`),
+    check("daily_checkins_energy_range", sql`${t.energy} between 1 and 5`),
+    check("daily_checkins_soreness_range", sql`${t.soreness} between 1 and 5`),
+    // An empty check-in is meaningless; the form rejects it too.
+    check(
+      "daily_checkins_some_value",
+      sql`${t.weightKg} is not null or ${t.sleep} is not null or ${t.energy} is not null or ${t.soreness} is not null`,
+    ),
+  ],
+);
+
+export type DailyCheckin = typeof dailyCheckins.$inferSelect;
+export type NewDailyCheckin = typeof dailyCheckins.$inferInsert;
