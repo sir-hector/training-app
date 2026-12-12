@@ -301,3 +301,50 @@ export const coachingInvites = pgTable(
 
 export type CoachingRelationship = typeof coachingRelationships.$inferSelect;
 export type CoachingInvite = typeof coachingInvites.$inferSelect;
+
+export const COACHING_REQUEST_STATUSES = ["pending", "accepted", "declined", "cancelled"] as const;
+export type CoachingRequestStatus = (typeof COACHING_REQUEST_STATUSES)[number];
+export const coachingRequestStatusEnum = pgEnum(
+  "coaching_request_status",
+  COACHING_REQUEST_STATUSES,
+);
+
+/**
+ * A coaching request: a user asks someone, by email address, to become their
+ * trainer. The addressee is matched by email at view time, so a request to a
+ * not-yet-registered address shows up once that person signs in with it.
+ */
+export const coachingRequests = pgTable(
+  "coaching_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studentId: text("student_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Always lowercased; compared with `lower(users.email)`. */
+    trainerEmail: text("trainer_email").notNull(),
+    status: coachingRequestStatusEnum("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    /** When it was accepted, declined or cancelled; null while pending. */
+    decidedAt: timestamp("decided_at", { withTimezone: true, mode: "date" }),
+  },
+  (t) => [
+    // A student has at most one pending request.
+    uniqueIndex("coaching_requests_pending_student_idx")
+      .on(t.studentId)
+      .where(sql`${t.status} = 'pending'`),
+    index("coaching_requests_trainer_email_idx").on(t.trainerEmail),
+    // The rolling 24 h rate limit counts a student's requests by creation time.
+    index("coaching_requests_student_id_created_at_idx").on(t.studentId, t.createdAt),
+    check(
+      "coaching_requests_trainer_email_lowercase",
+      sql`${t.trainerEmail} = lower(${t.trainerEmail})`,
+    ),
+    check(
+      "coaching_requests_decided_when_not_pending",
+      sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`,
+    ),
+  ],
+);
+
+export type CoachingRequest = typeof coachingRequests.$inferSelect;

@@ -50,6 +50,13 @@
       "when": 1797072869975,
       "tag": "0006_coaching",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797075964627,
+      "tag": "0007_coaching_requests",
+      "breakpoints": true
     }
   ]
 }
