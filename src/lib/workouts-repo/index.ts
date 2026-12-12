@@ -19,10 +19,21 @@ export type UpdateWorkoutPatch = {
 export type CreateWorkoutInput = {
   /** "YYYY-MM-DD" */
   date: string;
+  /** The acting user: the owner, or their trainer for an assigned workout. */
+  createdBy: string;
   type: WorkoutType;
   notes?: string | null;
   /** Validate with `workout-structure` before calling. */
   structure?: WorkoutStructure | null;
+};
+
+/**
+ * Narrows `update`, `delete` and `findById` beyond the owner. A trainer
+ * passes `{ createdBy: trainerId }` so only the workouts they added match;
+ * the constraint is part of the WHERE clause, never a separate check.
+ */
+export type WorkoutScope = {
+  createdBy?: string;
 };
 
 function normalizeNotes(notes: string | null | undefined): string | null {
@@ -30,13 +41,28 @@ function normalizeNotes(notes: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
+/** `user_id = userId AND id = id [AND created_by = scope.createdBy]`. */
+function matches(userId: string, id: string, scope: WorkoutScope) {
+  return and(
+    eq(workouts.userId, userId),
+    eq(workouts.id, id),
+    scope.createdBy === undefined ? undefined : eq(workouts.createdBy, scope.createdBy),
+  );
+}
+
 /**
  * Data access for workouts. **Every method takes `userId` first and scopes
- * its query to it.** No method here can return or touch another user's rows;
- * that invariant is the one security-critical rule in the app (see PRD).
+ * its query to it.** `userId` is the calendar's owner: no method here can
+ * return or touch another user's rows; that invariant is the one
+ * security-critical rule in the app (see PRD and ADR 0001).
  *
- * Callers (server actions, route handlers) resolve `userId` from `auth()`
- * and never touch Drizzle directly.
+ * A trainer acts on a student's calendar through `lib/calendar`, which
+ * passes the owner's id here plus a `WorkoutScope` on writes. `setDone`,
+ * `setExerciseDone` and `setFeedback` take no scope: they are owner-only by
+ * construction, since every caller hands them the signed-in user's own id.
+ *
+ * Callers (server actions, route handlers) resolve ids from `auth()` and
+ * never touch Drizzle directly.
  */
 export const workoutsRepo = {
   async create(userId: string, input: CreateWorkoutInput): Promise<Workout> {
@@ -44,6 +70,7 @@ export const workoutsRepo = {
       .insert(workouts)
       .values({
         userId,
+        createdBy: input.createdBy,
         date: input.date,
         type: input.type,
         notes: normalizeNotes(input.notes),
@@ -67,29 +94,38 @@ export const workoutsRepo = {
 
   /**
    * Apply a partial update. Returns the updated row, or null when the
-   * workout doesn't exist for this user (nothing is written).
+   * workout doesn't exist for this user (or doesn't match `scope`); nothing
+   * is written in that case.
    */
-  async update(userId: string, id: string, patch: UpdateWorkoutPatch): Promise<Workout | null> {
+  async update(
+    userId: string,
+    id: string,
+    patch: UpdateWorkoutPatch,
+    scope: WorkoutScope = {},
+  ): Promise<Workout | null> {
     const set: Partial<typeof workouts.$inferInsert> = {};
     if (patch.date !== undefined) set.date = patch.date;
     if (patch.type !== undefined) set.type = patch.type;
     if (patch.notes !== undefined) set.notes = normalizeNotes(patch.notes);
     if (patch.structure !== undefined) set.structure = patch.structure;
-    if (Object.keys(set).length === 0) return this.findById(userId, id);
+    if (Object.keys(set).length === 0) return this.findById(userId, id, scope);
 
     const [row] = await db
       .update(workouts)
       .set(set)
-      .where(and(eq(workouts.userId, userId), eq(workouts.id, id)))
+      .where(matches(userId, id, scope))
       .returning();
     return row ?? null;
   },
 
-  /** Delete a workout. Returns false when it doesn't exist for this user. */
-  async delete(userId: string, id: string): Promise<boolean> {
+  /**
+   * Delete a workout. Returns false when it doesn't exist for this user (or
+   * doesn't match `scope`).
+   */
+  async delete(userId: string, id: string, scope: WorkoutScope = {}): Promise<boolean> {
     const rows = await db
       .delete(workouts)
-      .where(and(eq(workouts.userId, userId), eq(workouts.id, id)))
+      .where(matches(userId, id, scope))
       .returning({ id: workouts.id });
     return rows.length > 0;
   },
@@ -203,11 +239,11 @@ export const workoutsRepo = {
     return row ?? null;
   },
 
-  async findById(userId: string, id: string): Promise<Workout | null> {
+  async findById(userId: string, id: string, scope: WorkoutScope = {}): Promise<Workout | null> {
     const [row] = await db
       .select()
       .from(workouts)
-      .where(and(eq(workouts.userId, userId), eq(workouts.id, id)))
+      .where(matches(userId, id, scope))
       .limit(1);
     return row ?? null;
   },

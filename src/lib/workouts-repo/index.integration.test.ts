@@ -29,6 +29,7 @@ afterAll(async () => {
 describe("workoutsRepo", () => {
   it("create → listByDateRange round-trips", async () => {
     const created = await workoutsRepo.create(userA, {
+      createdBy: userA,
       date: "2026-10-15",
       type: "run",
       notes: "  easy 5k  ",
@@ -46,14 +47,19 @@ describe("workoutsRepo", () => {
   });
 
   it("stores empty notes as null", async () => {
-    const w = await workoutsRepo.create(userA, { date: "2026-10-16", type: "gym", notes: "   " });
+    const w = await workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-10-16",
+      type: "gym",
+      notes: "   ",
+    });
     expect(w.notes).toBeNull();
   });
 
   it("listByDateRange is inclusive on both ends and excludes outside days", async () => {
-    await workoutsRepo.create(userA, { date: "2026-11-01", type: "bike" });
-    await workoutsRepo.create(userA, { date: "2026-11-30", type: "bike" });
-    await workoutsRepo.create(userA, { date: "2026-12-01", type: "bike" });
+    await workoutsRepo.create(userA, { createdBy: userA, date: "2026-11-01", type: "bike" });
+    await workoutsRepo.create(userA, { createdBy: userA, date: "2026-11-30", type: "bike" });
+    await workoutsRepo.create(userA, { createdBy: userA, date: "2026-12-01", type: "bike" });
 
     const nov = await workoutsRepo.listByDateRange(userA, "2026-11-01", "2026-11-30");
     expect(nov.map((w) => w.date).sort()).toEqual(["2026-11-01", "2026-11-30"]);
@@ -61,8 +67,16 @@ describe("workoutsRepo", () => {
   });
 
   it("CRITICAL: never returns another user's workouts", async () => {
-    const a = await workoutsRepo.create(userA, { date: "2026-09-10", type: "tempo" });
-    const b = await workoutsRepo.create(userB, { date: "2026-09-10", type: "tempo" });
+    const a = await workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-09-10",
+      type: "tempo",
+    });
+    const b = await workoutsRepo.create(userB, {
+      createdBy: userB,
+      date: "2026-09-10",
+      type: "tempo",
+    });
 
     const forA = await workoutsRepo.listByDateRange(userA, "2026-09-01", "2026-09-30");
     const forB = await workoutsRepo.listByDateRange(userB, "2026-09-01", "2026-09-30");
@@ -76,7 +90,11 @@ describe("workoutsRepo", () => {
   });
 
   it("setDone stamps completed_at on true and clears it on false", async () => {
-    const w = await workoutsRepo.create(userA, { date: "2026-08-01", type: "run" });
+    const w = await workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-08-01",
+      type: "run",
+    });
 
     const on = await workoutsRepo.setDone(userA, w.id, true);
     expect(on?.done).toBe(true);
@@ -102,7 +120,11 @@ describe("workoutsRepo", () => {
   });
 
   it("CRITICAL: setDone cannot touch another user's workout", async () => {
-    const b = await workoutsRepo.create(userB, { date: "2026-08-02", type: "bike" });
+    const b = await workoutsRepo.create(userB, {
+      createdBy: userB,
+      date: "2026-08-02",
+      type: "bike",
+    });
     expect(await workoutsRepo.setDone(userA, b.id, true)).toBeNull();
     const untouched = await workoutsRepo.findById(userB, b.id);
     expect(untouched?.done).toBe(false);
@@ -110,7 +132,12 @@ describe("workoutsRepo", () => {
   });
 
   it("update changes only the given fields and persists them", async () => {
-    const w = await workoutsRepo.create(userA, { date: "2026-07-01", type: "run", notes: "old" });
+    const w = await workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-07-01",
+      type: "run",
+      notes: "old",
+    });
 
     const updated = await workoutsRepo.update(userA, w.id, { type: "tempo", notes: "  new  " });
     expect(updated?.type).toBe("tempo");
@@ -127,26 +154,44 @@ describe("workoutsRepo", () => {
   });
 
   it("CRITICAL: update cannot touch another user's workout", async () => {
-    const b = await workoutsRepo.create(userB, { date: "2026-07-05", type: "bike", notes: "mine" });
+    const b = await workoutsRepo.create(userB, {
+      createdBy: userB,
+      date: "2026-07-05",
+      type: "bike",
+      notes: "mine",
+    });
     expect(await workoutsRepo.update(userA, b.id, { notes: "hijacked", type: "gym" })).toBeNull();
     expect(await workoutsRepo.findById(userB, b.id)).toMatchObject({ notes: "mine", type: "bike" });
   });
 
   it("delete removes the workout", async () => {
-    const w = await workoutsRepo.create(userA, { date: "2026-07-07", type: "gym" });
+    const w = await workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-07-07",
+      type: "gym",
+    });
     expect(await workoutsRepo.delete(userA, w.id)).toBe(true);
     expect(await workoutsRepo.findById(userA, w.id)).toBeNull();
     expect(await workoutsRepo.delete(userA, w.id)).toBe(false);
   });
 
   it("CRITICAL: delete cannot remove another user's workout", async () => {
-    const b = await workoutsRepo.create(userB, { date: "2026-07-08", type: "gym" });
+    const b = await workoutsRepo.create(userB, {
+      createdBy: userB,
+      date: "2026-07-08",
+      type: "gym",
+    });
     expect(await workoutsRepo.delete(userA, b.id)).toBe(false);
     expect(await workoutsRepo.findById(userB, b.id)).not.toBeNull();
   });
 
   it("creates without structure by default (existing behaviour unchanged)", async () => {
-    const w = await workoutsRepo.create(userA, { date: "2026-06-01", type: "run", notes: "easy" });
+    const w = await workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-06-01",
+      type: "run",
+      notes: "easy",
+    });
     expect(w.structure).toBeNull();
   });
 
@@ -165,6 +210,7 @@ describe("workoutsRepo", () => {
       ],
     };
     const created = await workoutsRepo.create(userA, {
+      createdBy: userA,
       date: "2026-06-02",
       type: "gym",
       structure: gym,
@@ -200,6 +246,7 @@ describe("workoutsRepo", () => {
   it("CRITICAL: update cannot change another user's structure", async () => {
     const mine: WorkoutStructure = { kind: "endurance", distanceKm: 18 };
     const b = await workoutsRepo.create(userB, {
+      createdBy: userB,
       date: "2026-06-03",
       type: "long_run",
       structure: mine,
@@ -216,7 +263,7 @@ describe("workoutsRepo", () => {
   it("deleting a user cascades their workouts", async () => {
     const tmp = `test-c-${run}`;
     await db.insert(users).values({ id: tmp, email: `${tmp}@test.invalid` });
-    await workoutsRepo.create(tmp, { date: "2026-10-20", type: "other" });
+    await workoutsRepo.create(tmp, { createdBy: tmp, date: "2026-10-20", type: "other" });
     await db.delete(users).where(eq(users.id, tmp));
     const left = await db.select().from(workouts).where(eq(workouts.userId, tmp));
     expect(left).toHaveLength(0);
@@ -236,7 +283,12 @@ describe("workoutsRepo.setExerciseDone", () => {
     w?.structure?.kind === "strength" ? w.structure.exercises.map((e) => e.done ?? false) : null;
 
   const gym = () =>
-    workoutsRepo.create(userA, { date: "2026-06-01", type: "gym", structure: threeExercises });
+    workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-06-01",
+      type: "gym",
+      structure: threeExercises,
+    });
 
   it("ticks and unticks one exercise, leaving the others and the workout alone", async () => {
     const w = await gym();
@@ -302,12 +354,17 @@ describe("workoutsRepo.setExerciseDone", () => {
     expect((await workoutsRepo.findById(userA, w.id))?.structure).toEqual(threeExercises);
 
     const run = await workoutsRepo.create(userA, {
+      createdBy: userA,
       date: "2026-06-02",
       type: "long_run",
       structure: { kind: "endurance", distanceKm: 18 },
     });
     expect(await workoutsRepo.setExerciseDone(userA, run.id, 0, true)).toBeNull();
-    const plain = await workoutsRepo.create(userA, { date: "2026-06-02", type: "gym" });
+    const plain = await workoutsRepo.create(userA, {
+      createdBy: userA,
+      date: "2026-06-02",
+      type: "gym",
+    });
     expect(await workoutsRepo.setExerciseDone(userA, plain.id, 0, true)).toBeNull();
     expect((await workoutsRepo.findById(userA, run.id))?.structure).toEqual({
       kind: "endurance",
@@ -317,6 +374,7 @@ describe("workoutsRepo.setExerciseDone", () => {
 
   it("CRITICAL: setExerciseDone cannot touch another user's workout", async () => {
     const b = await workoutsRepo.create(userB, {
+      createdBy: userB,
       date: "2026-06-03",
       type: "gym",
       structure: { kind: "strength", exercises: [threeExercises.exercises[0]] },
@@ -338,7 +396,11 @@ describe("workoutsRepo.setExerciseDone", () => {
     };
 
     it("round-trips feedback on a done workout and can clear it", async () => {
-      const w = await workoutsRepo.create(userA, { date: "2026-05-01", type: "run" });
+      const w = await workoutsRepo.create(userA, {
+        createdBy: userA,
+        date: "2026-05-01",
+        type: "run",
+      });
       await workoutsRepo.setDone(userA, w.id, true);
 
       const saved = await workoutsRepo.setFeedback(userA, w.id, FEEDBACK);
@@ -351,7 +413,11 @@ describe("workoutsRepo.setExerciseDone", () => {
     });
 
     it("drops the pain location when pain is off", async () => {
-      const w = await workoutsRepo.create(userA, { date: "2026-05-02", type: "run" });
+      const w = await workoutsRepo.create(userA, {
+        createdBy: userA,
+        date: "2026-05-02",
+        type: "run",
+      });
       await workoutsRepo.setDone(userA, w.id, true);
       const saved = await workoutsRepo.setFeedback(userA, w.id, {
         ...EMPTY_FEEDBACK,
@@ -363,20 +429,32 @@ describe("workoutsRepo.setExerciseDone", () => {
     });
 
     it("refuses feedback on a workout that isn't done", async () => {
-      const w = await workoutsRepo.create(userA, { date: "2026-05-03", type: "gym" });
+      const w = await workoutsRepo.create(userA, {
+        createdBy: userA,
+        date: "2026-05-03",
+        type: "gym",
+      });
       expect(await workoutsRepo.setFeedback(userA, w.id, FEEDBACK)).toBeNull();
       expect(await workoutsRepo.findById(userA, w.id)).toMatchObject(EMPTY_FEEDBACK);
     });
 
     it("CRITICAL: cannot write feedback on another user's workout", async () => {
-      const b = await workoutsRepo.create(userB, { date: "2026-05-04", type: "gym" });
+      const b = await workoutsRepo.create(userB, {
+        createdBy: userB,
+        date: "2026-05-04",
+        type: "gym",
+      });
       await workoutsRepo.setDone(userB, b.id, true);
       expect(await workoutsRepo.setFeedback(userA, b.id, FEEDBACK)).toBeNull();
       expect(await workoutsRepo.findById(userB, b.id)).toMatchObject(EMPTY_FEEDBACK);
     });
 
     it("keeps feedback when the workout is un-marked done, and shows it again when re-marked", async () => {
-      const w = await workoutsRepo.create(userA, { date: "2026-05-05", type: "run" });
+      const w = await workoutsRepo.create(userA, {
+        createdBy: userA,
+        date: "2026-05-05",
+        type: "run",
+      });
       await workoutsRepo.setDone(userA, w.id, true);
       await workoutsRepo.setFeedback(userA, w.id, FEEDBACK);
 
@@ -390,6 +468,7 @@ describe("workoutsRepo.setExerciseDone", () => {
 
     it("keeps feedback when unticking an exercise un-marks a strength workout", async () => {
       const w = await workoutsRepo.create(userA, {
+        createdBy: userA,
         date: "2026-05-06",
         type: "gym",
         structure: {
@@ -406,7 +485,11 @@ describe("workoutsRepo.setExerciseDone", () => {
     });
 
     it("the database rejects an effort outside 1–10 and a duration outside 1–1440", async () => {
-      const w = await workoutsRepo.create(userA, { date: "2026-05-07", type: "run" });
+      const w = await workoutsRepo.create(userA, {
+        createdBy: userA,
+        date: "2026-05-07",
+        type: "run",
+      });
       await workoutsRepo.setDone(userA, w.id, true);
       // Drizzle wraps the Postgres error; the constraint name is on the cause.
       const violation = (p: Promise<unknown>) =>
@@ -423,6 +506,80 @@ describe("workoutsRepo.setExerciseDone", () => {
         ),
       ).resolves.toMatch(/workouts_actual_duration_min_range/);
       expect(await workoutsRepo.findById(userA, w.id)).toMatchObject(EMPTY_FEEDBACK);
+    });
+  });
+
+  describe("createdBy and WorkoutScope (ADR 0001)", () => {
+    it("create records createdBy, which may differ from the owner", async () => {
+      const own = await workoutsRepo.create(userA, {
+        createdBy: userA,
+        date: "2026-04-01",
+        type: "run",
+      });
+      expect(own.createdBy).toBe(userA);
+      const assigned = await workoutsRepo.create(userA, {
+        createdBy: userB,
+        date: "2026-04-01",
+        type: "gym",
+      });
+      expect(assigned.userId).toBe(userA);
+      expect(assigned.createdBy).toBe(userB);
+    });
+
+    it("update/delete/findById with { createdBy } match only that creator's rows", async () => {
+      const own = await workoutsRepo.create(userA, {
+        createdBy: userA,
+        date: "2026-04-02",
+        type: "run",
+      });
+      const assigned = await workoutsRepo.create(userA, {
+        createdBy: userB,
+        date: "2026-04-02",
+        type: "gym",
+      });
+      const scope = { createdBy: userB };
+
+      // The owner's own row is out of B's scope: nothing read or written.
+      expect(await workoutsRepo.findById(userA, own.id, scope)).toBeNull();
+      expect(await workoutsRepo.update(userA, own.id, { notes: "x" }, scope)).toBeNull();
+      expect(await workoutsRepo.update(userA, own.id, {}, scope)).toBeNull();
+      expect(await workoutsRepo.delete(userA, own.id, scope)).toBe(false);
+      expect((await workoutsRepo.findById(userA, own.id))?.notes).toBeNull();
+
+      // B's own row is in scope.
+      expect((await workoutsRepo.findById(userA, assigned.id, scope))?.id).toBe(assigned.id);
+      expect((await workoutsRepo.update(userA, assigned.id, { notes: "y" }, scope))?.notes).toBe(
+        "y",
+      );
+      expect(await workoutsRepo.delete(userA, assigned.id, scope)).toBe(true);
+      expect(await workoutsRepo.findById(userA, assigned.id)).toBeNull();
+    });
+
+    it("a scope never widens access: the owner check stays in the WHERE clause", async () => {
+      // B created this row on A's calendar, but it's still A's row, not B's.
+      const assigned = await workoutsRepo.create(userA, {
+        createdBy: userB,
+        date: "2026-04-03",
+        type: "gym",
+      });
+      expect(await workoutsRepo.findById(userB, assigned.id, { createdBy: userB })).toBeNull();
+      expect(
+        await workoutsRepo.update(userB, assigned.id, { notes: "x" }, { createdBy: userB }),
+      ).toBeNull();
+      expect(await workoutsRepo.delete(userB, assigned.id, { createdBy: userB })).toBe(false);
+      expect(await workoutsRepo.findById(userA, assigned.id)).not.toBeNull();
+    });
+
+    it("the unscoped default behaves as before", async () => {
+      const assigned = await workoutsRepo.create(userA, {
+        createdBy: userB,
+        date: "2026-04-04",
+        type: "gym",
+      });
+      expect((await workoutsRepo.update(userA, assigned.id, { notes: "mine now" }))?.notes).toBe(
+        "mine now",
+      );
+      expect(await workoutsRepo.delete(userA, assigned.id)).toBe(true);
     });
   });
 });
