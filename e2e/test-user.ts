@@ -9,6 +9,8 @@ import { neon } from "@neondatabase/serverless";
 
 // Stable across Playwright's main process and its workers.
 export const E2E_USER_ID = `e2e-${process.env.GITHUB_RUN_ID ?? "local"}`;
+/** A second user, for coaching flows. Created on demand, deleted with the first. */
+export const E2E_USER2_ID = `${E2E_USER_ID}-student`;
 
 function sql() {
   const url = process.env.DATABASE_URL;
@@ -16,21 +18,64 @@ function sql() {
   return neon(url);
 }
 
-export async function createTestSession(): Promise<string> {
+async function createSession(userId: string, name: string): Promise<string> {
   const db = sql();
   const token = crypto.randomUUID();
   const expires = new Date(Date.now() + 24 * 60 * 60 * 1000);
   await db`insert into users (id, name, email)
-    values (${E2E_USER_ID}, 'E2E Tester', ${`${E2E_USER_ID}@test.invalid`})
+    values (${userId}, ${name}, ${`${userId}@test.invalid`})
     on conflict (id) do nothing`;
   await db`insert into sessions (session_token, user_id, expires)
-    values (${token}, ${E2E_USER_ID}, ${expires})`;
+    values (${token}, ${userId}, ${expires})`;
   return token;
 }
 
+export async function createTestSession(): Promise<string> {
+  return createSession(E2E_USER_ID, "E2E Tester");
+}
+
+/** A session for the second user; use it with `browser.newContext({ storageState })`. */
+export async function createSecondUserSession(): Promise<string> {
+  return createSession(E2E_USER2_ID, "E2E Student");
+}
+
+/**
+ * Playwright storage state holding the Auth.js session cookie for `token`,
+ * exactly what the browser gets after a Google sign-in.
+ */
+export function sessionStorageState(token: string, baseURL: string) {
+  const url = new URL(baseURL);
+  const secure = url.protocol === "https:";
+  return {
+    cookies: [
+      {
+        // Auth.js prefixes the cookie with __Secure- on https.
+        name: secure ? "__Secure-authjs.session-token" : "authjs.session-token",
+        value: token,
+        domain: url.hostname,
+        path: "/",
+        expires: Math.floor(Date.now() / 1000) + 24 * 60 * 60,
+        httpOnly: true,
+        secure,
+        sameSite: "Lax" as const,
+      },
+    ],
+    origins: [],
+  };
+}
+
 export async function deleteTestUser(): Promise<void> {
-  // Sessions, workouts, plans and check-ins cascade.
-  await sql()`delete from users where id = ${E2E_USER_ID}`;
+  // Sessions, workouts, plans, check-ins, invites and coaching relationships cascade.
+  await sql()`delete from users where id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}
+
+/** Start each coaching test with no relationships or invites for either e2e user. */
+export async function clearTestCoaching(): Promise<void> {
+  const db = sql();
+  await db`delete from coaching_relationships
+    where trainer_id in (${E2E_USER_ID}, ${E2E_USER2_ID})
+       or student_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+  await db`delete from coaching_invites where trainer_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
 }
 
 /** Start each test from an empty calendar for the e2e user. */

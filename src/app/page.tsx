@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { SignInButton } from "@/components/auth/sign-in-button";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { Button } from "@/components/ui/button";
+import { displayName } from "@/lib/display-name";
 
 export default async function Home({
   searchParams,
@@ -17,9 +18,7 @@ export default async function Home({
         <div>
           <h1 className="text-4xl font-semibold tracking-tight">Training App</h1>
           <p className="text-muted-foreground mt-3 text-sm">
-            {session
-              ? `Hi ${session.user.name ?? session.user.email}`
-              : "Plan and track your training."}
+            {session ? `Hi ${displayName(session.user)}` : "Plan and track your training."}
           </p>
         </div>
 

@@ -55,7 +55,7 @@ export default async function AppPage({
         <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Training</h1>
         <div className="flex items-center gap-1.5 sm:gap-2">
           <CheckinButton today={todayIso} todaysCheckin={todaysCheckin} />
-          <AppNav current="calendar" />
+          <AppNav current="calendar" userId={session.user.id} />
         </div>
       </header>
       <MonthNav year={year} month={month} />

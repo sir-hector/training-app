@@ -1,0 +1,93 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { AppNav } from "@/components/app-nav";
+import { InviteLink } from "@/components/coaching/invite-link";
+import { EndCoachingButton } from "@/components/coaching/end-coaching-button";
+import { PersonRow } from "@/components/coaching/person-row";
+import { coaching } from "@/lib/coaching";
+import { displayName } from "@/lib/display-name";
+import { getUserTimeZone } from "@/lib/today/server";
+
+export const metadata: Metadata = {
+  title: "Settings · Training App",
+};
+
+export default async function SettingsPage() {
+  // The proxy already redirects anonymous visitors; this is the real check.
+  const session = await auth();
+  if (!session) redirect("/?callbackUrl=/app/settings");
+  const userId = session.user.id;
+
+  const [trainer, history, timeZone] = await Promise.all([
+    coaching.activeTrainerOf(userId),
+    coaching.history(userId),
+    getUserTimeZone(),
+  ]);
+  const pastTrainers = history.filter((r) => r.student.id === userId);
+
+  return (
+    <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-6 px-3 py-4 sm:p-8">
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Settings</h1>
+        <AppNav current="settings" userId={userId} />
+      </header>
+
+      <section aria-labelledby="trainer-heading" className="flex flex-col gap-3">
+        <h2 id="trainer-heading" className="text-lg font-semibold">
+          Trainer
+        </h2>
+        {trainer ? (
+          <div className="bg-card rounded-xl border p-3 sm:p-4">
+            <PersonRow
+              person={trainer.trainer}
+              startedAt={trainer.startedAt}
+              endedAt={null}
+              timeZone={timeZone}
+            >
+              <EndCoachingButton
+                relationshipId={trainer.id}
+                otherName={displayName(trainer.trainer)}
+                role="student"
+              />
+            </PersonRow>
+          </div>
+        ) : (
+          <p className="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
+            You don&apos;t have a trainer. Open an invite link from them to be coached.
+          </p>
+        )}
+        {pastTrainers.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-muted-foreground text-sm font-medium">Past trainers</h3>
+            <ul className="flex flex-col gap-2" aria-label="Past trainers">
+              {pastTrainers.map((r) => (
+                <li key={r.id} className="bg-card rounded-xl border p-3 sm:p-4">
+                  <PersonRow
+                    person={r.trainer}
+                    startedAt={r.startedAt}
+                    endedAt={r.endedAt}
+                    timeZone={timeZone}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="coach-heading" className="flex flex-col gap-3">
+        <h2 id="coach-heading" className="text-lg font-semibold">
+          Coach someone
+        </h2>
+        <div className="bg-card flex flex-col gap-3 rounded-xl border p-3 sm:p-4">
+          <p className="text-muted-foreground text-sm">
+            Share an invite link with a user to become their trainer. You&apos;ll be able to see
+            their calendar and plan workouts for them.
+          </p>
+          <InviteLink timeZone={timeZone} />
+        </div>
+      </section>
+    </main>
+  );
+}
