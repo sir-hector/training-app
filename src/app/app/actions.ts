@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
 import type { DailyCheckin, Workout } from "@/db/schema";
+import { calendarWorkouts, resolveCalendar, type CalendarScope } from "@/lib/calendar";
 import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { getToday } from "@/lib/today/server";
@@ -21,6 +22,39 @@ const createWorkoutSchema = z.object({
 const updateWorkoutSchema = createWorkoutSchema.extend({
   workoutId: z.uuid(),
 });
+
+/** User ids are text (uuids and the e2e ids); bound the length, nothing else. */
+const ownerIdSchema = z.string().min(1).max(255);
+
+/**
+ * The calendar a workout action targets: the viewer's own unless the form
+ * (or argument) names another owner, in which case the viewer must be that
+ * owner's trainer. Null means "not found", never "forbidden" (ADR 0001).
+ */
+async function resolveTarget(
+  viewerId: string,
+  owner: FormDataEntryValue | string | null | undefined,
+): Promise<CalendarScope | null> {
+  if (owner === null || owner === undefined || owner === "") {
+    return { viewerId, ownerId: viewerId, access: "owner" };
+  }
+  const parsed = ownerIdSchema.safeParse(owner);
+  if (!parsed.success) return null;
+  return resolveCalendar(viewerId, parsed.data);
+}
+
+/**
+ * Refresh every view of the calendar that changed: the owner's own pages
+ * and, when a trainer made the change, their view of the student.
+ */
+function revalidateCalendar(scope: CalendarScope): void {
+  revalidatePath("/app");
+  revalidatePath("/app/stats");
+  if (scope.access === "trainer") {
+    revalidatePath(`/app/students/${scope.ownerId}`);
+    revalidatePath(`/app/students/${scope.ownerId}/stats`);
+  }
+}
 
 export type CreateWorkoutState =
   { status: "idle" } | WorkoutFormError | { status: "success"; workoutId: string };
@@ -45,8 +79,11 @@ export async function createWorkout(
   );
   if (!parsed.ok) return parsed.error;
 
-  const workout = await workoutsRepo.create(session.user.id, parsed.data);
-  revalidatePath("/app");
+  const scope = await resolveTarget(session.user.id, formData.get("owner"));
+  if (!scope) return { status: "error", message: "Calendar not found." };
+
+  const workout = await calendarWorkouts.create(scope, parsed.data);
+  revalidateCalendar(scope);
   return { status: "success", workoutId: workout.id };
 }
 
@@ -57,6 +94,11 @@ const setDoneSchema = z.object({
 
 export type SetDoneResult = { ok: true; done: boolean } | { ok: false; message: string };
 
+/**
+ * Owner-only: like `setExerciseDone` and `saveWorkoutFeedback`, this takes
+ * no calendar owner and queries by the signed-in user's own id, so a trainer
+ * can't mark a student's workout done (ADR 0001).
+ */
 export async function setWorkoutDone(workoutId: string, done: boolean): Promise<SetDoneResult> {
   const session = await auth();
   if (!session?.user?.id) {
@@ -148,8 +190,12 @@ export async function updateWorkout(
   );
   if (!parsed.ok) return parsed.error;
 
+  const scope = await resolveTarget(session.user.id, formData.get("owner"));
+  if (!scope) return { status: "error", message: "Workout not found." };
+
   const { workoutId, ...patch } = parsed.data;
-  const updated = await workoutsRepo.update(session.user.id, workoutId, {
+  // A trainer's update matches only workouts they added (WHERE created_by).
+  const updated = await calendarWorkouts.update(scope, workoutId, {
     ...patch,
     notes: patch.notes ?? null,
   });
@@ -157,13 +203,17 @@ export async function updateWorkout(
     return { status: "error", message: "Workout not found." };
   }
 
-  revalidatePath("/app");
+  revalidateCalendar(scope);
   return { status: "success", workoutId: updated.id };
 }
 
 export type DeleteWorkoutResult = { ok: true } | { ok: false; message: string };
 
-export async function deleteWorkout(workoutId: string): Promise<DeleteWorkoutResult> {
+/** `ownerId` names a student's calendar; omitted, it's the viewer's own. */
+export async function deleteWorkout(
+  workoutId: string,
+  ownerId?: string,
+): Promise<DeleteWorkoutResult> {
   const session = await auth();
   if (!session?.user?.id) {
     return { ok: false, message: "You must be signed in." };
@@ -174,12 +224,16 @@ export async function deleteWorkout(workoutId: string): Promise<DeleteWorkoutRes
     return { ok: false, message: "Invalid request." };
   }
 
-  const deleted = await workoutsRepo.delete(session.user.id, parsed.data);
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Workout not found." };
+
+  // A trainer's delete matches only workouts they added (WHERE created_by).
+  const deleted = await calendarWorkouts.delete(scope, parsed.data);
   if (!deleted) {
     return { ok: false, message: "Workout not found." };
   }
 
-  revalidatePath("/app");
+  revalidateCalendar(scope);
   return { ok: true };
 }
 
