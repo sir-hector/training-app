@@ -18,11 +18,20 @@ const MONTHS = [
   "December",
 ];
 
-export function monthHref({ year, month }: { year: number; month: number }) {
-  return `/app?month=${year}-${String(month).padStart(2, "0")}`;
+/** `basePath` is where the calendar lives: "/app", or a student's page. */
+export function monthHref(basePath: string, { year, month }: { year: number; month: number }) {
+  return `${basePath}?month=${year}-${String(month).padStart(2, "0")}`;
 }
 
-export function MonthNav({ year, month }: { year: number; month: number }) {
+export function MonthNav({
+  year,
+  month,
+  basePath = "/app",
+}: {
+  year: number;
+  month: number;
+  basePath?: string;
+}) {
   return (
     <nav className="flex items-center justify-between gap-2" aria-label="Month navigation">
       <Button
@@ -30,7 +39,7 @@ export function MonthNav({ year, month }: { year: number; month: number }) {
         size="icon"
         aria-label="Previous month"
         nativeButton={false}
-        render={<Link href={monthHref(previousMonth(year, month))} />}
+        render={<Link href={monthHref(basePath, previousMonth(year, month))} />}
       >
         <ChevronLeft />
       </Button>
@@ -42,7 +51,7 @@ export function MonthNav({ year, month }: { year: number; month: number }) {
         size="icon"
         aria-label="Next month"
         nativeButton={false}
-        render={<Link href={monthHref(nextMonth(year, month))} />}
+        render={<Link href={monthHref(basePath, nextMonth(year, month))} />}
       >
         <ChevronRight />
       </Button>

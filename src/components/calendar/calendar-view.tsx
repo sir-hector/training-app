@@ -1,0 +1,71 @@
+import { MonthGrid } from "@/components/calendar/month-grid";
+import { MonthNav } from "@/components/calendar/month-nav";
+import { calendarWorkouts, creatorsOf, type CalendarScope } from "@/lib/calendar";
+import { getMonthGrid } from "@/lib/calendar-grid";
+import { checkinsRepo } from "@/lib/checkins-repo";
+import { CalendarProvider } from "./calendar-context";
+
+const MONTH_PARAM = /^(\d{4})-(\d{2})$/;
+
+export function resolveMonth(
+  param: string | undefined,
+  todayIso: string,
+): { year: number; month: number } {
+  const m = param?.match(MONTH_PARAM);
+  if (m) {
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    if (month >= 1 && month <= 12 && year >= 1970 && year <= 2200) return { year, month };
+  }
+  return { year: Number(todayIso.slice(0, 4)), month: Number(todayIso.slice(5, 7)) };
+}
+
+type Props = {
+  /** Whose calendar and who's looking; from `resolveCalendar`. */
+  scope: CalendarScope;
+  /** "?month=YYYY-MM" as typed; anything else falls back to today's month. */
+  monthParam: string | undefined;
+  /** "YYYY-MM-DD" in the viewer's timezone. */
+  todayIso: string;
+  /** Where this calendar's month links point. */
+  basePath: string;
+};
+
+/**
+ * One month of a calendar: the owner's own or a student's as seen by their
+ * trainer. Loads the data for the whole visible
+ * grid and hands the components the scope through `CalendarProvider`.
+ */
+export async function CalendarView({ scope, monthParam, todayIso, basePath }: Props) {
+  const trainer = scope.access === "trainer";
+  const { year, month } = resolveMonth(monthParam, todayIso);
+  const grid = getMonthGrid(year, month);
+
+  // Fetch the whole visible range so padding days show their workouts too.
+  const days = grid.weeks.flat();
+  const from = days[0].iso;
+  const to = days[days.length - 1].iso;
+  const [workouts, checkins] = await Promise.all([
+    calendarWorkouts.list(scope, from, to),
+    // A trainer sees that the student checked in, never their weight.
+    trainer
+      ? checkinsRepo.listReadinessByDateRange(scope.ownerId, from, to)
+      : checkinsRepo.listByDateRange(scope.ownerId, from, to),
+  ]);
+  const creators = await creatorsOf(workouts);
+
+  return (
+    <CalendarProvider
+      value={{
+        ownerId: trainer ? scope.ownerId : undefined,
+        viewerId: scope.viewerId,
+        access: scope.access,
+        basePath,
+        creators,
+      }}
+    >
+      <MonthNav year={year} month={month} basePath={basePath} />
+      <MonthGrid grid={grid} todayIso={todayIso} workouts={workouts} checkins={checkins} />
+    </CalendarProvider>
+  );
+}

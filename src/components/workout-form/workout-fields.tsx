@@ -87,6 +87,8 @@ type Props = {
   errors?: WorkoutFieldErrors;
   structureErrors?: StructureErrors;
   disabled?: boolean;
+  /** Show the values without any way to change them (a trainer's view). */
+  readOnly?: boolean;
 };
 
 /**
@@ -101,8 +103,10 @@ export function WorkoutFields({
   errors,
   structureErrors,
   disabled,
+  readOnly = false,
 }: Props) {
   const { type, changeType, draft, setDraft, notice, structureKind } = fields;
+  const frozen = disabled || readOnly;
   return (
     <>
       <Field data-invalid={errors?.type ? true : undefined}>
@@ -113,6 +117,7 @@ export function WorkoutFields({
           value={type}
           onValueChange={(v) => changeType(v as WorkoutType | null)}
           required
+          disabled={frozen}
         >
           <SelectTrigger id={`${idPrefix}-type`} aria-invalid={!!errors?.type}>
             <SelectValue placeholder="Pick a type" />
@@ -141,6 +146,8 @@ export function WorkoutFields({
           rows={3}
           maxLength={2000}
           defaultValue={defaultNotes ?? ""}
+          readOnly={readOnly}
+          disabled={disabled}
         />
         {errors?.notes && <FieldError>{errors.notes}</FieldError>}
       </Field>
@@ -153,7 +160,7 @@ export function WorkoutFields({
             onChange={setDraft}
             errors={structureErrors}
             notice={notice}
-            disabled={disabled}
+            disabled={frozen}
           />
           {errors?.structure && !structureErrors?.[""] && (
             <FieldError>{errors.structure}</FieldError>

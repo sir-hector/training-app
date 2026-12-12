@@ -4,9 +4,11 @@ import { useOptimistic, useTransition } from "react";
 import { Check, Flame } from "lucide-react";
 import { setWorkoutDone } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
+import { isAssigned } from "@/lib/calendar/assigned";
 import { summarizeWithProgress } from "@/lib/workout-structure";
 import { WORKOUT_TYPE_META } from "@/lib/workout-types";
 import { cn } from "@/lib/utils";
+import { useCalendar } from "./calendar-context";
 
 type Props = {
   workout: Workout;
@@ -15,17 +17,28 @@ type Props = {
 };
 
 export function WorkoutCard({ workout, onEdit }: Props) {
+  const calendar = useCalendar();
+  // Only the calendar's owner marks workouts done (ADR 0001).
+  const canToggle = calendar.access === "owner";
   const meta = WORKOUT_TYPE_META[workout.type];
   const Icon = meta.icon;
   const summary = workout.structure ? summarizeWithProgress(workout.structure) : null;
   const heading = summary ? `${meta.label} · ${summary}` : meta.label;
+  // "from {trainer}" on assigned workouts; the name may be gone if that user was deleted.
+  const from = isAssigned(workout)
+    ? (calendar.creators[workout.createdBy as string] ?? "your trainer")
+    : null;
   // Feedback only shows on done workouts (it survives un-marking, hidden).
   const effort = workout.done ? workout.effort : null;
   const pain = workout.done && workout.pain;
   const painLabel = pain
     ? `Pain reported${workout.painLocation ? `: ${workout.painLocation}` : ""}`
     : null;
-  const feedbackLabel = [effort !== null && `effort ${effort}`, pain && "pain"]
+  const feedbackLabel = [
+    effort !== null && `effort ${effort}`,
+    pain && "pain",
+    from && `from ${from}`,
+  ]
     .filter(Boolean)
     .join(", ");
 
@@ -48,6 +61,7 @@ export function WorkoutCard({ workout, onEdit }: Props) {
     <div
       data-slot="workout-card"
       data-done={done || undefined}
+      data-assigned={from ? true : undefined}
       title={workout.notes ? `${heading}: ${workout.notes}` : heading}
       // Pointer users can tap anywhere on the card; keyboard users get the
       // labelled button below. Stop propagation so the day's "add" doesn't fire.
@@ -62,47 +76,67 @@ export function WorkoutCard({ workout, onEdit }: Props) {
         done && "opacity-55",
       )}
     >
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={done}
-        aria-label={done ? `Mark ${meta.label} as not done` : `Mark ${meta.label} as done`}
-        aria-busy={pending || undefined}
-        title={done ? "Mark as not done" : "Mark as done"}
-        // Don't let the click bubble to the day cell (which opens the dialog).
-        onClick={(e) => {
-          e.stopPropagation();
-          toggle();
-        }}
-        onKeyDown={(e) => e.stopPropagation()}
-        className={cn(
-          "focus-visible:ring-ring/60 relative grid size-3.5 shrink-0 place-items-center rounded-full border border-current outline-none focus-visible:ring-2 sm:size-4",
-          // Enlarge the hit area beyond the visual circle for touch.
-          "after:absolute after:-inset-1.5 after:content-['']",
-          // Mouse/trackpad: sit on the right and appear on hover or focus.
-          // Once done it stays visible so the state is readable at a glance.
-          // Touch screens can't hover, so there it stays put on the left.
-          "pointer-fine:order-last pointer-fine:transition-opacity",
-          !done &&
-            "pointer-fine:opacity-0 pointer-fine:group-hover/card:opacity-100 pointer-fine:focus-visible:opacity-100",
-          done ? "bg-current" : "pointer-fine:hover:bg-current/15",
-        )}
-      >
-        {done ? (
-          <Check className="text-background size-2.5 sm:size-3" strokeWidth={3} aria-hidden />
-        ) : (
-          <>
-            {/* Touch: the circle doubles as the type icon. */}
+      {canToggle ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={done}
+          aria-label={done ? `Mark ${meta.label} as not done` : `Mark ${meta.label} as done`}
+          aria-busy={pending || undefined}
+          title={done ? "Mark as not done" : "Mark as done"}
+          // Don't let the click bubble to the day cell (which opens the dialog).
+          onClick={(e) => {
+            e.stopPropagation();
+            toggle();
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+          className={cn(
+            "focus-visible:ring-ring/60 relative grid size-3.5 shrink-0 place-items-center rounded-full border border-current outline-none focus-visible:ring-2 sm:size-4",
+            // Enlarge the hit area beyond the visual circle for touch.
+            "after:absolute after:-inset-1.5 after:content-['']",
+            // Mouse/trackpad: sit on the right and appear on hover or focus.
+            // Once done it stays visible so the state is readable at a glance.
+            // Touch screens can't hover, so there it stays put on the left.
+            "pointer-fine:order-last pointer-fine:transition-opacity",
+            !done &&
+              "pointer-fine:opacity-0 pointer-fine:group-hover/card:opacity-100 pointer-fine:focus-visible:opacity-100",
+            done ? "bg-current" : "pointer-fine:hover:bg-current/15",
+          )}
+        >
+          {done ? (
+            <Check className="text-background size-2.5 sm:size-3" strokeWidth={3} aria-hidden />
+          ) : (
+            <>
+              {/* Touch: the circle doubles as the type icon. */}
+              <Icon className="size-2 sm:size-2.5 pointer-fine:hidden" aria-hidden />
+              {/* Mouse: an outlined check hints at what clicking does. */}
+              <Check
+                className="hidden size-2.5 sm:size-3 pointer-fine:block"
+                strokeWidth={3}
+                aria-hidden
+              />
+            </>
+          )}
+        </button>
+      ) : (
+        // A trainer sees the state but can't change it: no control, just a marker.
+        <span
+          role="img"
+          aria-label={done ? `${meta.label} done` : `${meta.label} planned`}
+          className={cn(
+            "grid size-3.5 shrink-0 place-items-center rounded-full border border-current sm:size-4",
+            // Mirror the owner's toggle: on the right with a mouse, hidden until done.
+            "pointer-fine:order-last",
+            done ? "bg-current" : "pointer-fine:hidden",
+          )}
+        >
+          {done ? (
+            <Check className="text-background size-2.5 sm:size-3" strokeWidth={3} aria-hidden />
+          ) : (
             <Icon className="size-2 sm:size-2.5 pointer-fine:hidden" aria-hidden />
-            {/* Mouse: an outlined check hints at what clicking does. */}
-            <Check
-              className="hidden size-2.5 sm:size-3 pointer-fine:block"
-              strokeWidth={3}
-              aria-hidden
-            />
-          </>
-        )}
-      </button>
+          )}
+        </span>
+      )}
       <Icon className="hidden size-3 shrink-0 sm:size-3.5 pointer-fine:block" aria-hidden />
       <button
         type="button"
@@ -121,6 +155,14 @@ export function WorkoutCard({ workout, onEdit }: Props) {
         <span className="block truncate">{meta.label}</span>
         {summary && (
           <span className="block truncate text-[0.65rem] font-normal opacity-75">{summary}</span>
+        )}
+        {from && (
+          <span
+            data-slot="assigned-marker"
+            className="block truncate text-[0.65rem] font-normal italic opacity-75"
+          >
+            from {from}
+          </span>
         )}
       </button>
       {effort !== null && (

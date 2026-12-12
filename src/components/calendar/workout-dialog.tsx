@@ -12,6 +12,7 @@ import {
   type CreateWorkoutState,
 } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
+import { isAssigned } from "@/lib/calendar/assigned";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { useWorkoutFields, WorkoutFields } from "@/components/workout-form/workout-fields";
+import { useCalendar } from "./calendar-context";
 import { WorkoutFeedbackSection } from "./workout-feedback-section";
 import {
   exerciseProgress,
@@ -78,7 +80,16 @@ type Props = {
  * so form state never leaks between openings.
  */
 export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimistic }: Props) {
+  const calendar = useCalendar();
   const editing = workout !== undefined;
+  // A trainer may change only the workouts they added; the server enforces
+  // the same rule in the query, this just hides controls that would fail.
+  const trainer = calendar.access === "trainer";
+  const readOnly = trainer && editing && workout.createdBy !== calendar.viewerId;
+  const from =
+    workout && isAssigned(workout)
+      ? (calendar.creators[workout.createdBy as string] ?? "your trainer")
+      : null;
   const fields = useWorkoutFields(
     workout ? { type: workout.type, structure: workout.structure } : undefined,
   );
@@ -112,7 +123,7 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
     setDeleteError(null);
     startDelete(async () => {
       onOptimistic({ kind: "delete", id: workout.id });
-      const result = await deleteWorkout(workout.id);
+      const result = await deleteWorkout(workout.id, calendar.ownerId);
       if (result.ok) {
         setConfirmOpen(false);
         onOpenChange(false);
@@ -194,11 +205,20 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
         <form action={formAction} className="contents">
           {workout && <input type="hidden" name="workoutId" value={workout.id} />}
           {!editing && <input type="hidden" name="date" value={dateIso} />}
+          {calendar.ownerId && <input type="hidden" name="owner" value={calendar.ownerId} />}
           <input type="hidden" name="structure" value={fields.structureJson} />
           <DialogHeader>
-            <DialogTitle>{editing ? "Edit workout" : "Add workout"}</DialogTitle>
+            <DialogTitle>
+              {readOnly ? "Workout" : editing ? "Edit workout" : "Add workout"}
+            </DialogTitle>
             <DialogDescription>
               {format(parseISO(displayDate), "EEEE, d MMMM yyyy")}
+              {from && (
+                <>
+                  {" · "}
+                  <span data-slot="assigned-marker">from {from}</span>
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
 
@@ -226,20 +246,22 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                       : "Planned"}
                   </span>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={workout.done ? "ghost" : "outline"}
-                  onClick={toggleDone}
-                  disabled={busy}
-                >
-                  {workout.done ? (
-                    <RotateCcw data-icon="inline-start" />
-                  ) : (
-                    <Check data-icon="inline-start" />
-                  )}
-                  {toggling ? "Saving…" : workout.done ? "Mark as not done" : "Mark as done"}
-                </Button>
+                {!trainer && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={workout.done ? "ghost" : "outline"}
+                    onClick={toggleDone}
+                    disabled={busy}
+                  >
+                    {workout.done ? (
+                      <RotateCcw data-icon="inline-start" />
+                    ) : (
+                      <Check data-icon="inline-start" />
+                    )}
+                    {toggling ? "Saving…" : workout.done ? "Mark as not done" : "Mark as done"}
+                  </Button>
+                )}
               </div>
             )}
             {toggleError && (
@@ -255,6 +277,7 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                 workout={workout}
                 defaultOpen={justMarkedDone}
                 disabled={busy}
+                readOnly={trainer}
               />
             )}
             {workout && progress && exercises.length > 0 && (
@@ -270,7 +293,7 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                     Exercise checklist
                   </h3>
                   <p id="exercise-checklist-hint" className="text-muted-foreground text-xs">
-                    {`${progress.done} of ${progress.total} exercise${progress.total === 1 ? "" : "s"} · workout completes when all are ticked`}
+                    {`${progress.done} of ${progress.total} exercise${progress.total === 1 ? "" : "s"}${trainer ? " ticked" : " · workout completes when all are ticked"}`}
                   </p>
                 </div>
                 <ul className="divide-y rounded-lg border">
@@ -280,17 +303,32 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                       <li key={i}>
                         <label
                           className={cn(
-                            "hover:bg-muted/60 flex cursor-pointer items-center gap-3 px-3 py-2 transition-colors",
+                            "flex items-center gap-3 px-3 py-2 transition-colors",
+                            !trainer && "hover:bg-muted/60 cursor-pointer",
                             (pending || deleting || toggling) && "pointer-events-none opacity-60",
                           )}
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) => tickExercise(i, e.target.checked)}
-                            disabled={pending || deleting || toggling}
-                            className="accent-brand focus-visible:ring-ring/50 size-4 shrink-0 cursor-pointer rounded outline-none focus-visible:ring-3 dark:scheme-dark"
-                          />
+                          {trainer ? (
+                            // Only the student ticks exercises; show the state as a marker.
+                            <span
+                              role="img"
+                              aria-label={checked ? "Ticked" : "Not ticked"}
+                              className={cn(
+                                "grid size-4 shrink-0 place-items-center rounded border",
+                                checked && "bg-brand border-brand text-brand-foreground",
+                              )}
+                            >
+                              {checked && <Check className="size-3" strokeWidth={3} aria-hidden />}
+                            </span>
+                          ) : (
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => tickExercise(i, e.target.checked)}
+                              disabled={pending || deleting || toggling}
+                              className="accent-brand focus-visible:ring-ring/50 size-4 shrink-0 cursor-pointer rounded outline-none focus-visible:ring-3 dark:scheme-dark"
+                            />
+                          )}
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span
                               className={cn(
@@ -327,6 +365,7 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                     required
                     defaultValue={workout.date}
                     aria-invalid={!!errors?.date}
+                    readOnly={readOnly}
                     className="border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm outline-none focus-visible:ring-3"
                   />
                   {errors?.date && <FieldError>{errors.date}</FieldError>}
@@ -340,6 +379,7 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                 errors={errors}
                 structureErrors={structureErrors}
                 disabled={busy}
+                readOnly={readOnly}
               />
             </FieldGroup>
 
@@ -351,7 +391,7 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
           </div>
 
           <DialogFooter className="sm:justify-between">
-            {editing ? (
+            {editing && !readOnly ? (
               <Button
                 type="button"
                 variant="destructive"
@@ -371,12 +411,14 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                 onClick={() => onOpenChange(false)}
                 disabled={busy}
               >
-                Cancel
+                {readOnly ? "Close" : "Cancel"}
               </Button>
-              <Button type="submit" disabled={busy || !fields.type}>
-                {editing ? <Save data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
-                {pending ? "Saving…" : editing ? "Save changes" : "Add workout"}
-              </Button>
+              {!readOnly && (
+                <Button type="submit" disabled={busy || !fields.type}>
+                  {editing ? <Save data-icon="inline-start" /> : <Plus data-icon="inline-start" />}
+                  {pending ? "Saving…" : editing ? "Save changes" : "Add workout"}
+                </Button>
+              )}
             </div>
           </DialogFooter>
         </form>

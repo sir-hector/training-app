@@ -3,7 +3,9 @@
 import { useOptimistic, useState } from "react";
 import type { DailyCheckin, Workout } from "@/db/schema";
 import type { GridDay } from "@/lib/calendar-grid";
+import type { ReadinessCheckin } from "@/lib/checkins-repo";
 import { cn } from "@/lib/utils";
+import { useCalendar } from "./calendar-context";
 import { CheckinDialog } from "./checkin-dialog";
 import { WorkoutCard } from "./workout-card";
 import { WorkoutDialog, type OptimisticChange } from "./workout-dialog";
@@ -14,8 +16,11 @@ type Props = {
   /** "YYYY-MM-DD" of today, the latest day a check-in can be recorded for. */
   todayIso: string;
   workouts: Workout[];
-  /** This day's daily check-in, if recorded. */
-  checkin?: DailyCheckin;
+  /**
+   * This day's daily check-in, if recorded. A trainer's view gets the
+   * weight-free `ReadinessCheckin`; only the owner can open it.
+   */
+  checkin?: DailyCheckin | ReadinessCheckin;
 };
 
 /**
@@ -23,6 +28,10 @@ type Props = {
  * edits it; clicking the check-in dot edits that day's check-in.
  */
 export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
+  // Check-ins are the owner's own report: a trainer sees the dot, not the
+  // form, and never gets the weight (the readiness read has no such column).
+  const ownCalendar = useCalendar().access === "owner";
+  const editableCheckin = ownCalendar && checkin && "weightKg" in checkin ? checkin : undefined;
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Workout | undefined>(undefined);
   // Bumped on every open so the dialog remounts with a fresh form.
@@ -82,7 +91,15 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
           >
             {day.day}
           </span>
-          {checkin && (
+          {checkin && !editableCheckin && (
+            <span
+              role="img"
+              aria-label={`Checked in on ${day.iso}`}
+              title="Checked in"
+              className="bg-brand block size-2 shrink-0 rounded-full sm:size-2.5"
+            />
+          )}
+          {editableCheckin && (
             <button
               type="button"
               aria-label={`Edit check-in for ${day.iso}`}
@@ -119,14 +136,14 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
         onOpenChange={setOpen}
         onOptimistic={applyOptimistic}
       />
-      {checkin && (
+      {editableCheckin && (
         <CheckinDialog
           key={`checkin-${checkinSession}`}
           open={checkinOpen}
           onOpenChange={setCheckinOpen}
           today={todayIso}
           initialDate={day.iso}
-          initial={checkin}
+          initial={editableCheckin}
         />
       )}
     </>
