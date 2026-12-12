@@ -18,6 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 import { PLAN_MAX_WEEKS } from "@/lib/plan-dates";
+import { FEEDBACK_LIMITS } from "@/lib/workout-feedback";
 import type { WorkoutStructure } from "@/lib/workout-structure";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
 
@@ -110,13 +111,32 @@ export const workouts = pgTable(
     structure: jsonb("structure").$type<WorkoutStructure>(),
     done: boolean("done").notNull().default(false),
     completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
+    // Workout feedback (see `workout-feedback`): optional, only meaningful on
+    // done workouts, kept when a workout is un-marked done.
+    /** How hard it felt, 1 (very easy) – 10 (maximal). */
+    effort: integer("effort"),
+    /** How long it actually took, in minutes. */
+    actualDurationMin: integer("actual_duration_min"),
+    pain: boolean("pain").notNull().default(false),
+    painLocation: text("pain_location"),
+    feedbackNote: text("feedback_note"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
-  (t) => [index("workouts_user_id_date_idx").on(t.userId, t.date)],
+  (t) => [
+    index("workouts_user_id_date_idx").on(t.userId, t.date),
+    check(
+      "workouts_effort_range",
+      sql`${t.effort} between ${sql.raw(String(FEEDBACK_LIMITS.effort.min))} and ${sql.raw(String(FEEDBACK_LIMITS.effort.max))}`,
+    ),
+    check(
+      "workouts_actual_duration_min_range",
+      sql`${t.actualDurationMin} between ${sql.raw(String(FEEDBACK_LIMITS.durationMin.min))} and ${sql.raw(String(FEEDBACK_LIMITS.durationMin.max))}`,
+    ),
+  ],
 );
 
 export type Workout = typeof workouts.$inferSelect;

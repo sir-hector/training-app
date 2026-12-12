@@ -1,3 +1,4 @@
+import { trainingLoad } from "@/lib/workout-feedback";
 import { WORKOUT_TYPES, type WorkoutType } from "@/lib/workout-types";
 
 /**
@@ -174,4 +175,96 @@ export function computeWorkoutStats(
   }
 
   return { weeks, totals: totalsOf(weeks), streak: streakOf(weeks, today) };
+}
+
+// ---------------------------------------------------------------------------
+// Training load (workout feedback)
+// ---------------------------------------------------------------------------
+
+/** The fields weekly training load needs; a full `Workout` row fits. */
+export type LoadWorkout = {
+  date: string;
+  done: boolean;
+  effort: number | null;
+  actualDurationMin: number | null;
+};
+
+export type LoadWeek = {
+  /** Monday, "YYYY-MM-DD". */
+  start: string;
+  /** Sunday, "YYYY-MM-DD". */
+  end: string;
+  /**
+   * Sum of effort × actual duration over the week's done workouts that
+   * report both. Null when no workout in the week reports a load: a gap,
+   * not a zero, so a week without feedback never drags an average down.
+   */
+  load: number | null;
+  /** Done workouts that contributed to `load`. */
+  workouts: number;
+};
+
+/**
+ * Weekly training load over Monday-start weeks covering `from`…`to`
+ * (widened to full weeks like `computeWorkoutStats`). Only done workouts
+ * count; a workout missing effort or duration adds nothing.
+ */
+export function weeklyTrainingLoad(
+  workouts: readonly LoadWorkout[],
+  range: { from: string; to: string },
+): LoadWeek[] {
+  const first = startOfWeekIso(range.from);
+  const last = startOfWeekIso(range.to);
+  if (first > last) throw new RangeError(`from (${range.from}) is after to (${range.to})`);
+
+  const weeks: LoadWeek[] = [];
+  const index = new Map<string, LoadWeek>();
+  for (let start = first; start <= last; start = addDaysIso(start, 7)) {
+    const week: LoadWeek = { start, end: addDaysIso(start, 6), load: null, workouts: 0 };
+    weeks.push(week);
+    index.set(start, week);
+  }
+
+  for (const w of workouts) {
+    if (!w.done) continue;
+    const load = trainingLoad(w);
+    if (load === null) continue;
+    const week = index.get(startOfWeekIso(w.date));
+    if (!week) continue;
+    week.load = (week.load ?? 0) + load;
+    week.workouts++;
+  }
+  return weeks;
+}
+
+export type LoadSpike = {
+  /** The last week's load. */
+  current: number;
+  /** Mean of the previous `baselineWeeks` weeks that have a load. */
+  baseline: number;
+  /** current / baseline − 1, e.g. 0.45 for "45% above". */
+  increase: number;
+};
+
+/**
+ * Is the last week's load more than `threshold` × its baseline? The baseline
+ * is the mean of the previous `baselineWeeks` weeks **with feedback** (gaps
+ * are skipped, not counted as zero), so it needs at least one such week.
+ * Returns null when there is no spike or not enough data.
+ */
+export function loadSpike(
+  weeks: readonly LoadWeek[],
+  { threshold = 1.3, baselineWeeks = 4 }: { threshold?: number; baselineWeeks?: number } = {},
+): LoadSpike | null {
+  if (weeks.length < 2) return null;
+  const current = weeks[weeks.length - 1].load;
+  if (current === null) return null;
+  const previous = weeks
+    .slice(Math.max(0, weeks.length - 1 - baselineWeeks), weeks.length - 1)
+    .map((w) => w.load)
+    .filter((l): l is number => l !== null);
+  if (previous.length === 0) return null;
+  const baseline = previous.reduce((a, b) => a + b, 0) / previous.length;
+  if (baseline <= 0 || current <= threshold * baseline) return null;
+  return { current, baseline, increase: current / baseline - 1 };
 }

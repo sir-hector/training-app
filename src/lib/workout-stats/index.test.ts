@@ -4,8 +4,12 @@ import {
   addDaysIso,
   computeWorkoutStats,
   lastWeeksRange,
+  loadSpike,
   startOfWeekIso,
   totalsOf,
+  weeklyTrainingLoad,
+  type LoadWeek,
+  type LoadWorkout,
   type StatsWorkout,
 } from "./index";
 
@@ -199,5 +203,106 @@ describe("streak for a future range", () => {
       today: TODAY,
     });
     expect(stats.streak).toEqual({ weeks: 0, reachesRangeStart: false });
+  });
+});
+
+const lw = (
+  date: string,
+  effort: number | null,
+  actualDurationMin: number | null,
+  done = true,
+): LoadWorkout => ({ date, done, effort, actualDurationMin });
+
+describe("weeklyTrainingLoad", () => {
+  const range = { from: "2026-09-28", to: "2026-10-25" }; // 4 weeks
+
+  it("sums effort × duration per Monday-start week and leaves gaps as null", () => {
+    const weeks = weeklyTrainingLoad(
+      [
+        lw("2026-09-28", 5, 60), // 300
+        lw("2026-10-04", 7, 30), // 210, same week (Sunday)
+        lw("2026-10-14", 8, 45), // 360, week 3
+      ],
+      range,
+    );
+    expect(weeks.map((w) => [w.start, w.load, w.workouts])).toEqual([
+      ["2026-09-28", 510, 2],
+      ["2026-10-05", null, 0],
+      ["2026-10-12", 360, 1],
+      ["2026-10-19", null, 0],
+    ]);
+    expect(weeks[0].end).toBe("2026-10-04");
+  });
+
+  it("ignores workouts that aren't done, lack effort or duration, or fall outside the range", () => {
+    const weeks = weeklyTrainingLoad(
+      [
+        lw("2026-09-29", 5, 60, false),
+        lw("2026-09-30", null, 60),
+        lw("2026-10-01", 5, null),
+        lw("2026-09-27", 9, 90), // the Sunday before the range
+        lw("2026-10-26", 9, 90), // the Monday after
+      ],
+      range,
+    );
+    expect(weeks.every((w) => w.load === null && w.workouts === 0)).toBe(true);
+    expect(weeks).toHaveLength(4);
+  });
+
+  it("widens a partial range to full weeks", () => {
+    const weeks = weeklyTrainingLoad([lw("2026-10-19", 3, 10)], {
+      from: "2026-10-21",
+      to: "2026-10-21",
+    });
+    expect(weeks).toEqual([{ start: "2026-10-19", end: "2026-10-25", load: 30, workouts: 1 }]);
+  });
+});
+
+describe("loadSpike", () => {
+  const week = (start: string, load: number | null): LoadWeek => ({
+    start,
+    end: addDaysIso(start, 6),
+    load,
+    workouts: load === null ? 0 : 1,
+  });
+  const series = (...loads: (number | null)[]) =>
+    loads.map((load, i) => week(addDaysIso("2026-08-03", 7 * i), load));
+
+  it("flags a week more than 1.3× the mean of the previous four", () => {
+    const spike = loadSpike(series(100, 100, 100, 100, 140));
+    expect(spike).not.toBeNull();
+    expect(spike?.current).toBe(140);
+    expect(spike?.baseline).toBe(100);
+    expect(spike?.increase).toBeCloseTo(0.4);
+  });
+
+  it("is quiet at 1.2× and exactly at the threshold", () => {
+    expect(loadSpike(series(100, 100, 100, 100, 120))).toBeNull();
+    expect(loadSpike(series(100, 100, 100, 100, 130))).toBeNull();
+  });
+
+  it("uses only the previous four weeks for the baseline", () => {
+    // Older heavy weeks must not inflate the baseline.
+    expect(loadSpike(series(1000, 1000, 100, 100, 100, 100, 140))).not.toBeNull();
+    // ...and a heavy week inside the window does.
+    expect(loadSpike(series(1000, 100, 100, 100, 140))).toBeNull();
+  });
+
+  it("skips gaps in the baseline instead of counting them as zero", () => {
+    // Mean of 100 and 100 (gaps ignored) → 140 is a spike.
+    expect(loadSpike(series(100, null, 100, null, 140))?.baseline).toBe(100);
+    // If gaps were zeros the mean would be 50 and 60 would be flagged.
+    expect(loadSpike(series(100, null, 100, null, 60))).toBeNull();
+  });
+
+  it("returns null without a baseline or a current load", () => {
+    expect(loadSpike(series(null, null, null, null, 500))).toBeNull();
+    expect(loadSpike(series(100, 100, 100, 100, null))).toBeNull();
+    expect(loadSpike(series(500))).toBeNull();
+    expect(loadSpike([])).toBeNull();
+  });
+
+  it("honours a custom threshold", () => {
+    expect(loadSpike(series(100, 100, 100, 100, 120), { threshold: 1.1 })).not.toBeNull();
   });
 });

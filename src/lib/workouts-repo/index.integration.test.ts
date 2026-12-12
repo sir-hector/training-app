@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { users, workouts } from "@/db/schema";
+import { EMPTY_FEEDBACK } from "@/lib/workout-feedback";
 import type { WorkoutStructure } from "@/lib/workout-structure";
 import { workoutsRepo } from "./index";
 
@@ -325,5 +326,103 @@ describe("workoutsRepo.setExerciseDone", () => {
     expect(doneFlags(untouched)).toEqual([false]);
     expect(untouched?.done).toBe(false);
     expect(untouched?.completedAt).toBeNull();
+  });
+
+  describe("setFeedback", () => {
+    const FEEDBACK = {
+      effort: 7,
+      actualDurationMin: 45,
+      pain: true,
+      painLocation: "left knee",
+      feedbackNote: "hard but fine",
+    };
+
+    it("round-trips feedback on a done workout and can clear it", async () => {
+      const w = await workoutsRepo.create(userA, { date: "2026-05-01", type: "run" });
+      await workoutsRepo.setDone(userA, w.id, true);
+
+      const saved = await workoutsRepo.setFeedback(userA, w.id, FEEDBACK);
+      expect(saved).toMatchObject(FEEDBACK);
+      expect(await workoutsRepo.findById(userA, w.id)).toMatchObject(FEEDBACK);
+
+      const cleared = await workoutsRepo.setFeedback(userA, w.id, EMPTY_FEEDBACK);
+      expect(cleared).toMatchObject(EMPTY_FEEDBACK);
+      expect(await workoutsRepo.findById(userA, w.id)).toMatchObject(EMPTY_FEEDBACK);
+    });
+
+    it("drops the pain location when pain is off", async () => {
+      const w = await workoutsRepo.create(userA, { date: "2026-05-02", type: "run" });
+      await workoutsRepo.setDone(userA, w.id, true);
+      const saved = await workoutsRepo.setFeedback(userA, w.id, {
+        ...EMPTY_FEEDBACK,
+        pain: false,
+        painLocation: "knee",
+      });
+      expect(saved?.pain).toBe(false);
+      expect(saved?.painLocation).toBeNull();
+    });
+
+    it("refuses feedback on a workout that isn't done", async () => {
+      const w = await workoutsRepo.create(userA, { date: "2026-05-03", type: "gym" });
+      expect(await workoutsRepo.setFeedback(userA, w.id, FEEDBACK)).toBeNull();
+      expect(await workoutsRepo.findById(userA, w.id)).toMatchObject(EMPTY_FEEDBACK);
+    });
+
+    it("CRITICAL: cannot write feedback on another user's workout", async () => {
+      const b = await workoutsRepo.create(userB, { date: "2026-05-04", type: "gym" });
+      await workoutsRepo.setDone(userB, b.id, true);
+      expect(await workoutsRepo.setFeedback(userA, b.id, FEEDBACK)).toBeNull();
+      expect(await workoutsRepo.findById(userB, b.id)).toMatchObject(EMPTY_FEEDBACK);
+    });
+
+    it("keeps feedback when the workout is un-marked done, and shows it again when re-marked", async () => {
+      const w = await workoutsRepo.create(userA, { date: "2026-05-05", type: "run" });
+      await workoutsRepo.setDone(userA, w.id, true);
+      await workoutsRepo.setFeedback(userA, w.id, FEEDBACK);
+
+      const off = await workoutsRepo.setDone(userA, w.id, false);
+      expect(off?.done).toBe(false);
+      expect(off).toMatchObject(FEEDBACK);
+
+      const on = await workoutsRepo.setDone(userA, w.id, true);
+      expect(on).toMatchObject({ done: true, ...FEEDBACK });
+    });
+
+    it("keeps feedback when unticking an exercise un-marks a strength workout", async () => {
+      const w = await workoutsRepo.create(userA, {
+        date: "2026-05-06",
+        type: "gym",
+        structure: {
+          kind: "strength",
+          exercises: [{ name: "Squat", sets: [{ reps: 5 }], done: true }],
+        },
+      });
+      await workoutsRepo.setDone(userA, w.id, true);
+      await workoutsRepo.setFeedback(userA, w.id, FEEDBACK);
+
+      const reopened = await workoutsRepo.setExerciseDone(userA, w.id, 0, false);
+      expect(reopened?.done).toBe(false);
+      expect(reopened).toMatchObject(FEEDBACK);
+    });
+
+    it("the database rejects an effort outside 1–10 and a duration outside 1–1440", async () => {
+      const w = await workoutsRepo.create(userA, { date: "2026-05-07", type: "run" });
+      await workoutsRepo.setDone(userA, w.id, true);
+      // Drizzle wraps the Postgres error; the constraint name is on the cause.
+      const violation = (p: Promise<unknown>) =>
+        p.then(
+          () => "resolved",
+          (e: unknown) => String((e as { cause?: Error }).cause?.message ?? e),
+        );
+      await expect(
+        violation(workoutsRepo.setFeedback(userA, w.id, { ...EMPTY_FEEDBACK, effort: 11 })),
+      ).resolves.toMatch(/workouts_effort_range/);
+      await expect(
+        violation(
+          workoutsRepo.setFeedback(userA, w.id, { ...EMPTY_FEEDBACK, actualDurationMin: 0 }),
+        ),
+      ).resolves.toMatch(/workouts_actual_duration_min_range/);
+      expect(await workoutsRepo.findById(userA, w.id)).toMatchObject(EMPTY_FEEDBACK);
+    });
   });
 });
