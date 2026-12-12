@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { coaching } from "@/lib/coaching";
+import { requestErrorMessage } from "@/lib/coaching/messages";
 
 const NOT_SIGNED_IN = "You must be signed in.";
 
@@ -50,6 +51,48 @@ export async function endCoaching(relationshipId: string): Promise<ActionResult>
   if (!ended) return { ok: false, message: "This coaching has already ended." };
 
   // Settings, students and the Students link in every header.
+  revalidatePath("/app", "layout");
+  return { ok: true };
+}
+
+export type RequestTrainerState = { status: "idle" } | { status: "error"; message: string };
+
+const requestSchema = z.object({ email: z.email().max(254) });
+
+/**
+ * Send a coaching request to an email address. On success the page
+ * revalidates and shows the pending request; the sender is never told
+ * whether that address has an account.
+ */
+export async function sendCoachingRequest(
+  _prev: RequestTrainerState,
+  formData: FormData,
+): Promise<RequestTrainerState> {
+  const userId = await currentUserId();
+  if (!userId) return { status: "error", message: NOT_SIGNED_IN };
+
+  const parsed = requestSchema.safeParse({ email: formData.get("email") });
+  if (!parsed.success) return { status: "error", message: "Enter a valid email address." };
+
+  const result = await coaching.requestTrainer(userId, parsed.data.email);
+  if (!result.ok) return { status: "error", message: requestErrorMessage(result.reason) };
+
+  // Settings, and the Students badge in every header.
+  revalidatePath("/app", "layout");
+  return { status: "idle" };
+}
+
+/** Withdraw the signed-in user's pending coaching request. */
+export async function cancelCoachingRequest(requestId: string): Promise<ActionResult> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const parsed = z.uuid().safeParse(requestId);
+  if (!parsed.success) return { ok: false, message: "Invalid request." };
+
+  const cancelled = await coaching.cancelRequest(userId, parsed.data);
+  if (!cancelled) return { ok: false, message: "This request is no longer pending." };
+
   revalidatePath("/app", "layout");
   return { ok: true };
 }

@@ -4,7 +4,9 @@ import { auth } from "@/auth";
 import { AppNav } from "@/components/app-nav";
 import { InviteLink } from "@/components/coaching/invite-link";
 import { EndCoachingButton } from "@/components/coaching/end-coaching-button";
+import { PendingRequest } from "@/components/coaching/pending-request";
 import { PersonRow } from "@/components/coaching/person-row";
+import { RequestTrainerForm } from "@/components/coaching/request-trainer-form";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
 import { getUserTimeZone } from "@/lib/today/server";
@@ -19,8 +21,9 @@ export default async function SettingsPage() {
   if (!session) redirect("/?callbackUrl=/app/settings");
   const userId = session.user.id;
 
-  const [trainer, history, timeZone] = await Promise.all([
+  const [trainer, pendingRequest, history, timeZone] = await Promise.all([
     coaching.activeTrainerOf(userId),
+    coaching.pendingRequestOf(userId),
     coaching.history(userId),
     getUserTimeZone(),
   ]);
@@ -53,9 +56,22 @@ export default async function SettingsPage() {
             </PersonRow>
           </div>
         ) : (
-          <p className="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
-            You don&apos;t have a trainer. Open an invite link from them to be coached.
-          </p>
+          <div className="bg-card flex flex-col gap-3 rounded-xl border p-3 sm:p-4">
+            <p className="text-muted-foreground text-sm">
+              You don&apos;t have a trainer. Open an invite link from them, or ask them by email.
+            </p>
+            {pendingRequest ? (
+              <PendingRequest request={pendingRequest} timeZone={timeZone} />
+            ) : (
+              <RequestTrainerForm />
+            )}
+          </div>
+        )}
+        {trainer && pendingRequest && (
+          // Sent before the trainer came along (e.g. via an invite link); let the user tidy up.
+          <div className="bg-card rounded-xl border p-3 sm:p-4">
+            <PendingRequest request={pendingRequest} timeZone={timeZone} />
+          </div>
         )}
         {pastTrainers.length > 0 && (
           <div className="flex flex-col gap-2">
