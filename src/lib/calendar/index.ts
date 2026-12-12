@@ -1,0 +1,121 @@
+import { inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { users } from "@/db/schema";
+import { coaching } from "@/lib/coaching";
+import { displayName } from "@/lib/display-name";
+import {
+  workoutsRepo,
+  type CreateWorkoutInput,
+  type UpdateWorkoutPatch,
+  type Workout,
+  type WorkoutScope,
+} from "@/lib/workouts-repo";
+
+import { isAssigned, type CalendarRole } from "./assigned";
+
+export { isAssigned, type CalendarRole };
+
+/**
+ * A viewer's resolved access to one calendar. Only `resolveCalendar` makes
+ * these, so holding one proves the access check happened.
+ */
+export type CalendarScope = {
+  /** The signed-in user. */
+  viewerId: string;
+  /** Whose calendar. */
+  ownerId: string;
+  access: CalendarRole;
+};
+
+/**
+ * Resolve what `viewerId` may do with `ownerId`'s calendar, or null when
+ * nothing: not their own and no active coaching relationship makes them the
+ * owner's trainer. Callers turn null into "not found", never "forbidden", so
+ * a user id can't be probed for whether it exists or has a trainer.
+ */
+export async function resolveCalendar(
+  viewerId: string,
+  ownerId: string,
+): Promise<CalendarScope | null> {
+  const access = await coaching.calendarAccess(viewerId, ownerId);
+  if (!access) return null;
+  return { viewerId, ownerId, access };
+}
+
+/**
+ * The permission table of ADR 0001, encoded once:
+ *
+ * | Action                                  | Trainer | Student |
+ * |-----------------------------------------|---------|---------|
+ * | See calendar, workouts, stats           | yes     | yes     |
+ * | Add workouts                            | yes     | yes     |
+ * | Edit/delete workouts the trainer added  | yes     | yes     |
+ * | Edit/delete workouts the student added  | no      | yes     |
+ * | Mark done / tick exercises / feedback   | no      | yes     |
+ *
+ * The owner's own writes are unscoped; a trainer's writes carry
+ * `{ createdBy: viewerId }`, which `workoutsRepo` puts in the WHERE clause,
+ * so a trainer editing or deleting a workout they didn't add matches no row.
+ * The last line has no function here: marking done, ticking exercises and
+ * feedback go straight to `workoutsRepo` with the signed-in user's own id,
+ * so a trainer can't reach a student's row by construction.
+ */
+function writeScope(scope: CalendarScope): WorkoutScope {
+  return scope.access === "trainer" ? { createdBy: scope.viewerId } : {};
+}
+
+export const calendarWorkouts = {
+  /** Every workout in the range, whoever added it. */
+  list(scope: CalendarScope, from: string, to: string): Promise<Workout[]> {
+    return workoutsRepo.listByDateRange(scope.ownerId, from, to);
+  },
+
+  /** Add a workout to the calendar, recorded as added by the viewer. */
+  create(scope: CalendarScope, input: Omit<CreateWorkoutInput, "createdBy">): Promise<Workout> {
+    return workoutsRepo.create(scope.ownerId, { ...input, createdBy: scope.viewerId });
+  },
+
+  /** Null when the workout isn't on this calendar, or the viewer may not edit it. */
+  update(scope: CalendarScope, id: string, patch: UpdateWorkoutPatch): Promise<Workout | null> {
+    return workoutsRepo.update(scope.ownerId, id, patch, writeScope(scope));
+  },
+
+  /** False when the workout isn't on this calendar, or the viewer may not delete it. */
+  delete(scope: CalendarScope, id: string): Promise<boolean> {
+    return workoutsRepo.delete(scope.ownerId, id, writeScope(scope));
+  },
+
+  /** Whether the viewer may edit or delete `workout` (for the UI; the repo enforces it). */
+  canEdit(scope: CalendarScope, workout: Pick<Workout, "createdBy">): boolean {
+    return scope.access === "owner" || workout.createdBy === scope.viewerId;
+  },
+};
+
+/**
+ * Display names of the users who added the assigned workouts among
+ * `workouts`, keyed by user id, for the "from {trainer}" marker. The
+ * calendar's owner is never looked up.
+ */
+export async function creatorsOf(
+  workouts: readonly Pick<Workout, "userId" | "createdBy">[],
+): Promise<Record<string, string>> {
+  const ids = [...new Set(workouts.filter(isAssigned).map((w) => w.createdBy as string))];
+  if (ids.length === 0) return {};
+  const rows = await db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .where(inArray(users.id, ids));
+  return Object.fromEntries(rows.map((u) => [u.id, displayName(u)]));
+}
+
+/** The user whose calendar a scope points at, for headings and banners. */
+export async function calendarOwner(
+  ownerId: string,
+): Promise<{ id: string; name: string | null; email: string | null } | null> {
+  const [row] = await db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .where(inArray(users.id, [ownerId]))
+    .limit(1);
+  return row ?? null;
+}
