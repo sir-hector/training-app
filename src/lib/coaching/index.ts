@@ -1,10 +1,15 @@
-import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { coachingInvites, coachingRelationships, users } from "@/db/schema";
+import { coachingInvites, coachingRelationships, coachingRequests, users } from "@/db/schema";
+import { getNotifier, type CoachingNotifier } from "./notifier";
 import { generateToken, hashToken, isTokenFormat } from "./token";
 
 export { isTokenFormat };
+
+/** How many coaching requests a student may send in a rolling 24 h window. */
+export const REQUEST_DAILY_LIMIT = 5;
+const REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** How long an invite link stays valid. */
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -31,6 +36,27 @@ export type AcceptInviteResult =
 
 export type CalendarAccess = "owner" | "trainer" | null;
 
+/** A coaching request as the sender sees it: who it went to, and when. */
+export type CoachingRequestView = { id: string; trainerEmail: string; createdAt: Date };
+
+/** A coaching request as the addressee sees it: who is asking, and when. */
+export type IncomingRequestView = { id: string; student: CoachingPerson; createdAt: Date };
+
+export type RequestError = "own_email" | "has_trainer" | "rate_limited" | "already_pending";
+
+export type RequestTrainerResult =
+  { ok: true; request: CoachingRequestView } | { ok: false; reason: RequestError };
+
+export type AcceptRequestError = "not_found" | "already_coached";
+
+export type AcceptRequestResult =
+  { ok: true; relationship: CoachingRelationshipView } | { ok: false; reason: AcceptRequestError };
+
+/** Email addresses are compared case-insensitively; store and compare them lowercased. */
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 const trainers = alias(users, "trainer");
 const students = alias(users, "student");
 
@@ -50,7 +76,36 @@ function relationships() {
     .innerJoin(students, eq(students.id, coachingRelationships.studentId));
 }
 
-/** Postgres unique_violation, raised by the partial index on active students. */
+/** The addressee of a request: the signed-in user's email, lowercased, in SQL. */
+function emailOf(userId: string) {
+  return sql`(select lower(${users.email}) from ${users} where ${users.id} = ${userId})`;
+}
+
+const requestColumns = {
+  id: coachingRequests.id,
+  trainerEmail: coachingRequests.trainerEmail,
+  createdAt: coachingRequests.createdAt,
+};
+
+async function person(userId: string): Promise<CoachingPerson | null> {
+  const [row] = await db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Tell the notifier; a failing sender must never fail the write it follows. */
+async function notify(send: (notifier: CoachingNotifier) => Promise<void>): Promise<void> {
+  try {
+    await send(getNotifier());
+  } catch (error) {
+    console.error("Coaching notifier failed", error);
+  }
+}
+
+/** Postgres unique_violation, raised by the partial indexes on active students and pending requests. */
 function isUniqueViolation(error: unknown): boolean {
   let e: unknown = error;
   // drizzle wraps driver errors in DrizzleQueryError; the code is on the cause.
@@ -211,6 +266,205 @@ export const coaching = {
         ),
       )
       .orderBy(desc(coachingRelationships.endedAt), desc(coachingRelationships.id));
+  },
+
+  /**
+   * Ask the owner of `email` to become the student's trainer. Never looks up
+   * whether an account exists for `email`: the sender must not be able to
+   * tell. Reasons are checked in order: own_email, has_trainer,
+   * already_pending, rate_limited. The limit counts every request of the
+   * last 24 h whatever its status, so cancel-and-resend can't bypass it.
+   */
+  async requestTrainer(studentId: string, email: string): Promise<RequestTrainerResult> {
+    const trainerEmail = normalizeEmail(email);
+    const student = await person(studentId);
+    if (!student) throw new Error("Unknown user");
+    if (student.email && normalizeEmail(student.email) === trainerEmail) {
+      return { ok: false, reason: "own_email" };
+    }
+    if (await coaching.activeTrainerOf(studentId)) return { ok: false, reason: "has_trainer" };
+    if (await coaching.pendingRequestOf(studentId)) return { ok: false, reason: "already_pending" };
+    const [{ recent }] = await db
+      .select({ recent: sql<number>`count(*)::int` })
+      .from(coachingRequests)
+      .where(
+        and(
+          eq(coachingRequests.studentId, studentId),
+          gt(coachingRequests.createdAt, new Date(Date.now() - REQUEST_WINDOW_MS)),
+        ),
+      );
+    if (recent >= REQUEST_DAILY_LIMIT) return { ok: false, reason: "rate_limited" };
+
+    let request: CoachingRequestView;
+    try {
+      [request] = await db
+        .insert(coachingRequests)
+        .values({ studentId, trainerEmail })
+        .returning(requestColumns);
+    } catch (error) {
+      // Two requests raced; the partial unique index kept one.
+      if (isUniqueViolation(error)) return { ok: false, reason: "already_pending" };
+      throw error;
+    }
+    await notify((n) => n.requestSent({ request, student }));
+    return { ok: true, request };
+  },
+
+  /** The student's pending request, or null. */
+  async pendingRequestOf(studentId: string): Promise<CoachingRequestView | null> {
+    const [row] = await db
+      .select(requestColumns)
+      .from(coachingRequests)
+      .where(and(eq(coachingRequests.studentId, studentId), eq(coachingRequests.status, "pending")))
+      .limit(1);
+    return row ?? null;
+  },
+
+  /**
+   * Withdraw a pending request. One UPDATE scoped to the sender; false when
+   * there's nothing to cancel (decided, unknown, or not the caller's).
+   */
+  async cancelRequest(studentId: string, requestId: string): Promise<boolean> {
+    const rows = await db
+      .update(coachingRequests)
+      .set({ status: "cancelled", decidedAt: sql`now()` })
+      .where(
+        and(
+          eq(coachingRequests.id, requestId),
+          eq(coachingRequests.studentId, studentId),
+          eq(coachingRequests.status, "pending"),
+        ),
+      )
+      .returning({ id: coachingRequests.id });
+    return rows.length > 0;
+  },
+
+  /**
+   * Pending requests addressed to the user's email, oldest first. Matched at
+   * view time, so a request sent before the user signed up shows up once
+   * they sign in with that address.
+   */
+  async requestsFor(trainerId: string): Promise<IncomingRequestView[]> {
+    return db
+      .select({
+        id: coachingRequests.id,
+        student: { id: students.id, name: students.name, email: students.email },
+        createdAt: coachingRequests.createdAt,
+      })
+      .from(coachingRequests)
+      .innerJoin(students, eq(students.id, coachingRequests.studentId))
+      .where(
+        and(
+          eq(coachingRequests.status, "pending"),
+          eq(coachingRequests.trainerEmail, emailOf(trainerId)),
+        ),
+      )
+      .orderBy(coachingRequests.createdAt, coachingRequests.id);
+  },
+
+  /** How many pending requests are addressed to the user; for the nav badge. */
+  async pendingRequestCount(trainerId: string): Promise<number> {
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(coachingRequests)
+      .where(
+        and(
+          eq(coachingRequests.status, "pending"),
+          eq(coachingRequests.trainerEmail, emailOf(trainerId)),
+        ),
+      );
+    return count;
+  },
+
+  /**
+   * Accept a request addressed to the user: mark it accepted and start the
+   * relationship, as one data-modifying CTE (see `acceptInvite`). A student
+   * who got a trainer meanwhile trips the partial unique index, which
+   * surfaces as `already_coached` with the request left pending. A request
+   * that isn't pending, or isn't addressed to the caller, is `not_found`.
+   */
+  async acceptRequest(trainerId: string, requestId: string): Promise<AcceptRequestResult> {
+    const claimed = db.$with("claimed").as(
+      db
+        .update(coachingRequests)
+        .set({ status: "accepted", decidedAt: sql`now()` })
+        .where(
+          and(
+            eq(coachingRequests.id, requestId),
+            eq(coachingRequests.status, "pending"),
+            eq(coachingRequests.trainerEmail, emailOf(trainerId)),
+            sql`${coachingRequests.studentId} <> ${trainerId}`,
+          ),
+        )
+        .returning({ studentId: coachingRequests.studentId }),
+    );
+    let inserted: { id: string }[];
+    try {
+      inserted = await db
+        .with(claimed)
+        .insert(coachingRelationships)
+        .select(
+          db
+            .select({
+              // Same keys, same order as the table definition.
+              id: sql`gen_random_uuid()`.as("id"),
+              trainerId: sql`${trainerId}::text`.as("trainer_id"),
+              studentId: claimed.studentId,
+              startedAt: sql`now()`.as("started_at"),
+              endedAt: sql`null::timestamptz`.as("ended_at"),
+            })
+            .from(claimed),
+        )
+        .returning({ id: coachingRelationships.id });
+    } catch (error) {
+      if (isUniqueViolation(error)) return { ok: false, reason: "already_coached" };
+      throw error;
+    }
+    if (inserted.length === 0) return { ok: false, reason: "not_found" };
+    const [relationship] = await relationships().where(
+      eq(coachingRelationships.id, inserted[0].id),
+    );
+    const [request] = await db
+      .select(requestColumns)
+      .from(coachingRequests)
+      .where(eq(coachingRequests.id, requestId));
+    await notify((n) =>
+      n.requestAccepted({
+        request,
+        student: relationship.student,
+        trainer: relationship.trainer,
+      }),
+    );
+    return { ok: true, relationship };
+  },
+
+  /**
+   * Decline a request addressed to the user. One UPDATE scoped to the
+   * addressee; false when there's nothing to decline.
+   */
+  async declineRequest(trainerId: string, requestId: string): Promise<boolean> {
+    const [declined] = await db
+      .update(coachingRequests)
+      .set({ status: "declined", decidedAt: sql`now()` })
+      .where(
+        and(
+          eq(coachingRequests.id, requestId),
+          eq(coachingRequests.status, "pending"),
+          eq(coachingRequests.trainerEmail, emailOf(trainerId)),
+        ),
+      )
+      .returning({ ...requestColumns, studentId: coachingRequests.studentId });
+    if (!declined) return false;
+    const [student, trainer] = await Promise.all([person(declined.studentId), person(trainerId)]);
+    if (student && trainer) {
+      const request = {
+        id: declined.id,
+        trainerEmail: declined.trainerEmail,
+        createdAt: declined.createdAt,
+      };
+      await notify((n) => n.requestDeclined({ request, student, trainer }));
+    }
+    return true;
   },
 
   /**
