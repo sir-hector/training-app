@@ -65,7 +65,8 @@ test("stats page shows tiles, weekly chart and type breakdown for seeded workout
   await expect(page.getByRole("img", { name: /Planned vs done per week/ })).toHaveAccessibleName(
     /4 of 6 workouts done/,
   );
-  await page.getByText("Show as table").first().click();
+  const weeklyFigure = page.getByRole("figure").filter({ hasText: "Planned vs done per week" });
+  await weeklyFigure.getByText("Show as table").click();
   const table = page.getByRole("table", { name: "Workouts per week" });
   await expect(table.getByRole("row")).toHaveCount(13); // header + 12 weeks
   const row = (name: RegExp) => table.getByRole("row", { name });
@@ -81,11 +82,14 @@ test("stats page shows tiles, weekly chart and type breakdown for seeded workout
 
   // Training load: this week 200 vs a 100 baseline → spike warning, and the
   // weeks without feedback are gaps ("–"), not zeros.
-  await expect(page.getByRole("status")).toHaveText("Load jumped 100% above your 4-week average");
+  const loadFigure = page.getByRole("figure").filter({ hasText: "Training load per week" });
+  await expect(loadFigure.getByRole("status")).toHaveText(
+    "Load jumped 100% above your 4-week average",
+  );
   await expect(page.getByRole("img", { name: /Training load per week/ })).toHaveAccessibleName(
     /400 in total over 3 weeks with feedback/,
   );
-  await page.getByText("Show as table").nth(1).click();
+  await loadFigure.getByText("Show as table").click();
   const loadTable = page.getByRole("table", { name: "Training load per week" });
   await expect(loadTable.getByRole("row")).toHaveCount(13);
   const loadRow = (name: RegExp) => loadTable.getByRole("row", { name });
