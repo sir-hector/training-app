@@ -27,7 +27,7 @@ A single-use, expiring link a trainer shares so that a user can accept them as t
 _Avoid_: Invitation code, referral
 
 **Coaching request**:
-A request a user sends to another user, by email address, asking them to become their trainer; it starts the coaching relationship only once the trainer accepts.
+A request a user sends to an email address, asking its owner to become their trainer; the addressee sees it in the app once they sign in with that address, and it starts the coaching relationship only once they accept. The sender is never told whether the address has an account.
 _Avoid_: Follow request, application
 
 ### Training

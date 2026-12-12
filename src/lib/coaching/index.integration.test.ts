@@ -1,12 +1,12 @@
 /**
  * Integration tests against a real Postgres (see workouts-repo's test).
  * Users A (trainer), B (student) and C (bystander) are throwaway and deleted
- * afterwards; invites and relationships cascade.
+ * afterwards; invites, requests and relationships cascade.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
-import { coachingInvites, coachingRelationships, users } from "@/db/schema";
+import { coachingInvites, coachingRelationships, coachingRequests, users } from "@/db/schema";
 import { coaching } from "./index";
 import { hashToken } from "./token";
 
@@ -38,7 +38,10 @@ beforeEach(async () => {
       ),
     );
   await db.delete(coachingInvites).where(inArray(coachingInvites.trainerId, all));
+  await db.delete(coachingRequests).where(inArray(coachingRequests.studentId, all));
 });
+
+const emailOf = (id: string) => `${id}@test.invalid`;
 
 async function expire(token: string) {
   await db
@@ -247,6 +250,222 @@ describe("ending and history", () => {
     await coach(userA, userB);
     await expect(
       pgCode(db.insert(coachingRelationships).values({ trainerId: userC, studentId: userB })),
+    ).resolves.toBe("23505"); // unique_violation
+  });
+});
+
+describe("coaching requests", () => {
+  async function requestRow(id: string) {
+    const [row] = await db.select().from(coachingRequests).where(eq(coachingRequests.id, id));
+    return row;
+  }
+
+  async function coach(trainerId: string, studentId: string) {
+    const { token } = await coaching.createInvite(trainerId);
+    const result = await coaching.acceptInvite(studentId, token);
+    if (!result.ok) throw new Error(`accept failed: ${result.reason}`);
+    return result.relationship;
+  }
+
+  it("requestTrainer lowercases the address and shows it to the addressee only", async () => {
+    const result = await coaching.requestTrainer(userB, `  ${emailOf(userA).toUpperCase()} `);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("unreachable");
+    expect(result.request.trainerEmail).toBe(emailOf(userA));
+    expect(result.request.createdAt).toBeInstanceOf(Date);
+
+    const pending = await coaching.pendingRequestOf(userB);
+    expect(pending?.id).toBe(result.request.id);
+    expect(await coaching.pendingRequestOf(userA)).toBeNull();
+
+    const forA = await coaching.requestsFor(userA);
+    expect(forA).toHaveLength(1);
+    expect(forA[0]).toMatchObject({
+      id: result.request.id,
+      student: { id: userB, name: null, email: emailOf(userB) },
+    });
+    expect(await coaching.pendingRequestCount(userA)).toBe(1);
+    expect(await coaching.requestsFor(userC)).toEqual([]);
+    expect(await coaching.pendingRequestCount(userC)).toBe(0);
+    expect(await coaching.pendingRequestCount(userB)).toBe(0);
+  });
+
+  it("refuses your own address, a second pending request, and asking while coached", async () => {
+    expect(await coaching.requestTrainer(userB, emailOf(userB).toUpperCase())).toEqual({
+      ok: false,
+      reason: "own_email",
+    });
+    expect((await coaching.requestTrainer(userB, emailOf(userA))).ok).toBe(true);
+    expect(await coaching.requestTrainer(userB, emailOf(userC))).toEqual({
+      ok: false,
+      reason: "already_pending",
+    });
+    expect(await coaching.requestsFor(userC)).toEqual([]);
+
+    const rel = await coach(userC, userA);
+    expect(await coaching.requestTrainer(userA, emailOf(userB))).toEqual({
+      ok: false,
+      reason: "has_trainer",
+    });
+    await coaching.endRelationship(userA, rel.id);
+    expect((await coaching.requestTrainer(userA, emailOf(userB))).ok).toBe(true);
+  });
+
+  it("a request to an unregistered address appears once that person signs up", async () => {
+    const newcomer = `test-cd-${run}`;
+    const result = await coaching.requestTrainer(userB, emailOf(newcomer));
+    expect(result.ok).toBe(true);
+    try {
+      // The address is stored lowercased; the account signs up with mixed case.
+      await db.insert(users).values({ id: newcomer, email: emailOf(newcomer).toUpperCase() });
+      const incoming = await coaching.requestsFor(newcomer);
+      expect(incoming.map((r) => r.student.id)).toEqual([userB]);
+      expect(await coaching.pendingRequestCount(newcomer)).toBe(1);
+      const accepted = await coaching.acceptRequest(newcomer, incoming[0].id);
+      expect(accepted.ok).toBe(true);
+      expect((await coaching.activeTrainerOf(userB))?.trainer.id).toBe(newcomer);
+    } finally {
+      await db.delete(users).where(eq(users.id, newcomer));
+    }
+  });
+
+  it("CRITICAL: only the addressee can accept or decline", async () => {
+    const sent = await coaching.requestTrainer(userB, emailOf(userA));
+    if (!sent.ok) throw new Error("unreachable");
+    const id = sent.request.id;
+
+    expect(await coaching.acceptRequest(userC, id)).toEqual({ ok: false, reason: "not_found" });
+    expect(await coaching.acceptRequest(userB, id)).toEqual({ ok: false, reason: "not_found" });
+    expect(await coaching.declineRequest(userC, id)).toBe(false);
+    expect(await coaching.declineRequest(userB, id)).toBe(false);
+    expect(await coaching.acceptRequest(userA, crypto.randomUUID())).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect((await requestRow(id)).status).toBe("pending");
+    expect(await coaching.activeTrainerOf(userB)).toBeNull();
+
+    const accepted = await coaching.acceptRequest(userA, id);
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) throw new Error("unreachable");
+    expect(accepted.relationship.trainer.id).toBe(userA);
+    expect(accepted.relationship.student.id).toBe(userB);
+    const row = await requestRow(id);
+    expect(row.status).toBe("accepted");
+    expect(row.decidedAt).toBeInstanceOf(Date);
+    expect(await coaching.requestsFor(userA)).toEqual([]);
+    expect(await coaching.pendingRequestOf(userB)).toBeNull();
+    // Decided: accepting or declining again does nothing.
+    expect(await coaching.acceptRequest(userA, id)).toEqual({ ok: false, reason: "not_found" });
+    expect(await coaching.declineRequest(userA, id)).toBe(false);
+  });
+
+  it("declining leaves no relationship and frees the student to ask again", async () => {
+    const sent = await coaching.requestTrainer(userB, emailOf(userA));
+    if (!sent.ok) throw new Error("unreachable");
+    expect(await coaching.declineRequest(userA, sent.request.id)).toBe(true);
+    const row = await requestRow(sent.request.id);
+    expect(row.status).toBe("declined");
+    expect(row.decidedAt).toBeInstanceOf(Date);
+    expect(await coaching.activeTrainerOf(userB)).toBeNull();
+    expect(await coaching.pendingRequestOf(userB)).toBeNull();
+    expect((await coaching.requestTrainer(userB, emailOf(userC))).ok).toBe(true);
+  });
+
+  it("CRITICAL: only the sender can cancel", async () => {
+    const sent = await coaching.requestTrainer(userB, emailOf(userA));
+    if (!sent.ok) throw new Error("unreachable");
+    const id = sent.request.id;
+    expect(await coaching.cancelRequest(userA, id)).toBe(false);
+    expect(await coaching.cancelRequest(userC, id)).toBe(false);
+    expect((await requestRow(id)).status).toBe("pending");
+    expect(await coaching.requestsFor(userA)).toHaveLength(1);
+
+    expect(await coaching.cancelRequest(userB, id)).toBe(true);
+    expect(await coaching.cancelRequest(userB, id)).toBe(false);
+    expect(await coaching.cancelRequest(userB, crypto.randomUUID())).toBe(false);
+    const row = await requestRow(id);
+    expect(row.status).toBe("cancelled");
+    expect(row.decidedAt).toBeInstanceOf(Date);
+    expect(await coaching.requestsFor(userA)).toEqual([]);
+    expect(await coaching.acceptRequest(userA, id)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("rate limit: 5 per rolling 24 h, counting cancelled ones", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const sent = await coaching.requestTrainer(userB, emailOf(userA));
+      expect(sent.ok).toBe(true);
+      if (!sent.ok) throw new Error("unreachable");
+      ids.push(sent.request.id);
+      expect(await coaching.cancelRequest(userB, sent.request.id)).toBe(true);
+    }
+    expect(await coaching.requestTrainer(userB, emailOf(userA))).toEqual({
+      ok: false,
+      reason: "rate_limited",
+    });
+    // Another student isn't affected.
+    expect((await coaching.requestTrainer(userC, emailOf(userA))).ok).toBe(true);
+    // A request older than 24 h no longer counts.
+    await db
+      .update(coachingRequests)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+      .where(eq(coachingRequests.id, ids[0]));
+    expect((await coaching.requestTrainer(userB, emailOf(userA))).ok).toBe(true);
+  });
+
+  it("accept loses the race with an invite: already_coached, request left pending", async () => {
+    const sent = await coaching.requestTrainer(userB, emailOf(userA));
+    if (!sent.ok) throw new Error("unreachable");
+    const viaInvite = await coach(userC, userB);
+    expect(await coaching.acceptRequest(userA, sent.request.id)).toEqual({
+      ok: false,
+      reason: "already_coached",
+    });
+    // The CTE rolled back: still pending, still listed for A.
+    expect((await requestRow(sent.request.id)).status).toBe("pending");
+    expect((await coaching.requestsFor(userA)).map((r) => r.id)).toEqual([sent.request.id]);
+    expect((await coaching.activeTrainerOf(userB))?.trainer.id).toBe(userC);
+
+    await coaching.endRelationship(userB, viaInvite.id);
+    expect((await coaching.acceptRequest(userA, sent.request.id)).ok).toBe(true);
+    expect((await coaching.activeTrainerOf(userB))?.trainer.id).toBe(userA);
+  });
+
+  it("the database rejects uppercase addresses, two pending requests, and a decided-pending mix", async () => {
+    const pgCode = (p: Promise<unknown>) =>
+      p.then(
+        () => null,
+        (e: { cause?: { code?: string } }) => e.cause?.code ?? null,
+      );
+    await expect(
+      pgCode(
+        db
+          .insert(coachingRequests)
+          .values({ studentId: userB, trainerEmail: "Trainer@Test.invalid" }),
+      ),
+    ).resolves.toBe("23514"); // check_violation
+    await expect(
+      pgCode(
+        db.insert(coachingRequests).values({
+          studentId: userB,
+          trainerEmail: emailOf(userA),
+          decidedAt: new Date(),
+        }),
+      ),
+    ).resolves.toBe("23514");
+    await expect(
+      pgCode(
+        db
+          .insert(coachingRequests)
+          .values({ studentId: userB, trainerEmail: emailOf(userA), status: "declined" }),
+      ),
+    ).resolves.toBe("23514");
+    expect((await coaching.requestTrainer(userB, emailOf(userA))).ok).toBe(true);
+    await expect(
+      pgCode(
+        db.insert(coachingRequests).values({ studentId: userB, trainerEmail: emailOf(userC) }),
+      ),
     ).resolves.toBe("23505"); // unique_violation
   });
 });

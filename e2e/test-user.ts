@@ -65,7 +65,7 @@ export function sessionStorageState(token: string, baseURL: string) {
 }
 
 export async function deleteTestUser(): Promise<void> {
-  // Sessions, workouts, plans, check-ins, invites and coaching relationships cascade.
+  // Sessions, workouts, plans, check-ins, invites, requests and coaching relationships cascade.
   await sql()`delete from users where id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
 }
 
@@ -76,6 +76,9 @@ export async function clearTestCoaching(): Promise<void> {
     where trainer_id in (${E2E_USER_ID}, ${E2E_USER2_ID})
        or student_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
   await db`delete from coaching_invites where trainer_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+  await db`delete from coaching_requests
+    where student_id in (${E2E_USER_ID}, ${E2E_USER2_ID})
+       or trainer_email in (${`${E2E_USER_ID}@test.invalid`}, ${`${E2E_USER2_ID}@test.invalid`})`;
 }
 
 /** Start each test from an empty calendar for the e2e user. */

@@ -2,6 +2,8 @@
 
 The PRD rejected multi-user features ("this is a single-user planner"). We reversed that for a handful of real users: any user can be another user's **trainer** through a **coaching relationship** (one trainer per student, started by an invite link or a coaching request). It is a relationship between ordinary accounts, not an account type, so trainers keep their own calendars.
 
+A **coaching request** is addressed to an email and matched to a user only when that user views their requests, so the sender learns nothing about which addresses have accounts.
+
 Data access changes from "only your own rows" to "your own rows, plus your students' rows where the relationship grants it". The student stays in control of their calendar: a trainer can see everything and add **assigned workouts**, can edit or delete only workouts they added, and never marks anything done. Every workout records who created it so this can be enforced and shown.
 
 ## Considered Options
