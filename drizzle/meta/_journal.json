@@ -57,6 +57,13 @@
       "when": 1797075964627,
       "tag": "0007_coaching_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797237360499,
+      "tag": "0008_workout_created_by",
+      "breakpoints": true
     }
   ]
 }
