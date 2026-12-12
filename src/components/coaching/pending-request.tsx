@@ -26,10 +26,11 @@ export function PendingRequest({ request, timeZone }: Props) {
 
   return (
     <div className="flex flex-col gap-2" role="group" aria-label="Pending request">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium">Request sent to {request.trainerEmail}</span>
-          <span className="text-muted-foreground truncate text-sm">
+          {/* The address is the point here, so wrap it rather than truncate. */}
+          <span className="font-medium break-all">Request sent to {request.trainerEmail}</span>
+          <span className="text-muted-foreground text-sm">
             Waiting for them to accept · sent {formatDate(request.createdAt, timeZone)}
           </span>
         </div>
@@ -40,6 +41,7 @@ export function PendingRequest({ request, timeZone }: Props) {
           onClick={cancel}
           disabled={pending}
           aria-label="Cancel request"
+          className="self-start"
         >
           <X data-icon="inline-start" />
           {pending ? "Cancelling…" : "Cancel"}

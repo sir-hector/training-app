@@ -49,15 +49,16 @@ export async function AppNav({ current, userId }: { current: Section; userId: st
           key={href}
           href={href}
           title={label}
-          className={cn(buttonVariants({ variant: "outline" }), "max-sm:px-2")}
+          className={cn(buttonVariants({ variant: "outline" }), "relative max-sm:px-2")}
         >
           <Icon data-icon="inline-start" aria-hidden />
           <span className="max-sm:sr-only">{label}</span>
           {section === "students" && requestCount > 0 && (
-            // Visible even when the label is icon-only; the sr-only text names it.
+            // Overlaid on the corner so it adds no width: the header already fills
+            // 375px. Visible when the label is icon-only; the sr-only text names it.
             <span
               data-testid="requests-badge"
-              className="bg-primary text-primary-foreground inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[0.7rem] leading-none font-semibold tabular-nums"
+              className="bg-primary text-primary-foreground ring-background absolute -top-1.5 -right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[0.7rem] leading-none font-semibold tabular-nums ring-2"
             >
               <span aria-hidden>{requestCount}</span>
               <span className="sr-only">
