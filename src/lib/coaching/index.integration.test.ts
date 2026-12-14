@@ -254,6 +254,66 @@ describe("ending and history", () => {
   });
 });
 
+describe("weight sharing", () => {
+  async function coach(trainerId: string, studentId: string) {
+    const { token } = await coaching.createInvite(trainerId);
+    const result = await coaching.acceptInvite(studentId, token);
+    if (!result.ok) throw new Error(`accept failed: ${result.reason}`);
+    return result.relationship;
+  }
+
+  it("starts off, and both views expose it", async () => {
+    const rel = await coach(userA, userB);
+    expect(rel.shareWeight).toBe(false);
+    expect((await coaching.activeTrainerOf(userB))?.shareWeight).toBe(false);
+    expect((await coaching.studentsOf(userA))[0].shareWeight).toBe(false);
+    expect(await coaching.weightSharedWith(userA, userB)).toBe(false);
+  });
+
+  it("the student turns it on and off again", async () => {
+    const rel = await coach(userA, userB);
+    expect(await coaching.setShareWeight(userB, rel.id, true)).toEqual({ ok: true });
+    expect((await coaching.activeTrainerOf(userB))?.shareWeight).toBe(true);
+    expect((await coaching.studentsOf(userA))[0].shareWeight).toBe(true);
+    expect(await coaching.weightSharedWith(userA, userB)).toBe(true);
+    expect(await coaching.setShareWeight(userB, rel.id, false)).toEqual({ ok: true });
+    expect(await coaching.weightSharedWith(userA, userB)).toBe(false);
+  });
+
+  it("the trainer or a bystander can't turn it on: not_found, nothing changes", async () => {
+    const rel = await coach(userA, userB);
+    expect(await coaching.setShareWeight(userA, rel.id, true)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await coaching.setShareWeight(userC, rel.id, true)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await coaching.weightSharedWith(userA, userB)).toBe(false);
+  });
+
+  it("an ended relationship can't be changed, and no longer shares", async () => {
+    const rel = await coach(userA, userB);
+    await coaching.setShareWeight(userB, rel.id, true);
+    await coaching.endRelationship(userA, rel.id);
+    expect(await coaching.setShareWeight(userB, rel.id, false)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await coaching.weightSharedWith(userA, userB)).toBe(false);
+    // The ended row keeps its value as history.
+    expect((await coaching.history(userB))[0].shareWeight).toBe(true);
+  });
+
+  it("an unknown id is not_found", async () => {
+    expect(await coaching.setShareWeight(userB, crypto.randomUUID(), true)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+});
+
 describe("coaching requests", () => {
   async function requestRow(id: string) {
     const [row] = await db.select().from(coachingRequests).where(eq(coachingRequests.id, id));
