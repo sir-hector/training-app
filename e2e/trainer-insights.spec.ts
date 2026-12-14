@@ -12,7 +12,6 @@ import { format } from "date-fns";
 import { addDaysIso, startOfWeekIso } from "../src/lib/workout-stats";
 import {
   E2E_USER2_ID,
-  E2E_USER_ID,
   clearTestCheckins,
   clearTestCoaching,
   clearTestWorkouts,
