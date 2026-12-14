@@ -4,10 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/auth";
+import { calendarPlans, resolveCalendar, type CalendarScope } from "@/lib/calendar";
 import { isMonday, monthOf, planDateRange } from "@/lib/plan-dates";
 import { PLAN_MAX_WEEKS, plansRepo } from "@/lib/plans-repo";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
+import { revalidateCalendar } from "../revalidate-calendar";
 
 const NOT_SIGNED_IN = "You must be signed in.";
 
@@ -200,10 +202,28 @@ export async function removePlanDay(planId: string, dayId: string): Promise<Acti
 const applyPlanSchema = z.object({
   planId: z.uuid(),
   startMonday: z.string().refine(isMonday, "Pick a Monday to start on"),
+  /** User ids are text (uuids and the e2e ids); bound the length, nothing else. */
+  targetUserId: z.string().min(1).max(255).optional(),
 });
 
 function applyInputError(error: z.ZodError<z.infer<typeof applyPlanSchema>>): string {
   return z.flattenError(error).fieldErrors.startMonday?.[0] ?? "Invalid request.";
+}
+
+/**
+ * The calendar the plan lands on: the caller's own unless `targetUserId`
+ * names another user, who must then be the caller's student. Null means
+ * "not found", never "forbidden" (ADR 0001), so the answer reveals nothing
+ * about whether a user id exists or who coaches them.
+ */
+async function resolveApplyTarget(
+  userId: string,
+  targetUserId: string | undefined,
+): Promise<CalendarScope | null> {
+  if (targetUserId === undefined || targetUserId === userId) {
+    return { viewerId: userId, ownerId: userId, access: "owner" };
+  }
+  return resolveCalendar(userId, targetUserId);
 }
 
 export type ApplyPlanPreview =
@@ -218,18 +238,26 @@ export type ApplyPlanPreview =
     }
   | { ok: false; message: string };
 
-/** Read-only: what applying the plan from `startMonday` would add and skip. */
+/**
+ * Read-only: what applying the plan from `startMonday` would add and skip
+ * on the caller's calendar, or on `targetUserId`'s when the caller is their
+ * trainer. A plan or calendar the caller can't use is "not found".
+ */
 export async function previewApplyPlan(
   planId: string,
   startMonday: string,
+  targetUserId?: string,
 ): Promise<ApplyPlanPreview> {
   const userId = await currentUserId();
   if (!userId) return { ok: false, message: NOT_SIGNED_IN };
 
-  const parsed = applyPlanSchema.safeParse({ planId, startMonday });
+  const parsed = applyPlanSchema.safeParse({ planId, startMonday, targetUserId });
   if (!parsed.success) return { ok: false, message: applyInputError(parsed.error) };
 
-  const preview = await plansRepo.previewApply(userId, parsed.data.planId, parsed.data.startMonday);
+  const scope = await resolveApplyTarget(userId, parsed.data.targetUserId);
+  if (!scope) return { ok: false, message: "Plan not found." };
+
+  const preview = await calendarPlans.preview(scope, parsed.data.planId, parsed.data.startMonday);
   if (!preview) return { ok: false, message: "Plan not found." };
   const { toAdd, skipped, untouched } = preview;
   return { ok: true, toAdd, skipped, untouched };
@@ -251,27 +279,33 @@ export type ApplyPlanResult =
   | { ok: false; message: string };
 
 /**
- * Stamp the plan onto the calendar from `startMonday`, skipping workouts
- * already there. All or nothing.
+ * Stamp the plan onto a calendar from `startMonday`, skipping workouts
+ * already there. All or nothing. The calendar is the caller's own unless
+ * `targetUserId` names one of their students; then the workouts are
+ * assigned workouts, created by the caller on the student's calendar.
  */
-export async function applyPlan(planId: string, startMonday: string): Promise<ApplyPlanResult> {
+export async function applyPlan(
+  planId: string,
+  startMonday: string,
+  targetUserId?: string,
+): Promise<ApplyPlanResult> {
   const userId = await currentUserId();
   if (!userId) return { ok: false, message: NOT_SIGNED_IN };
 
-  const parsed = applyPlanSchema.safeParse({ planId, startMonday });
+  const parsed = applyPlanSchema.safeParse({ planId, startMonday, targetUserId });
   if (!parsed.success) return { ok: false, message: applyInputError(parsed.error) };
+
+  const scope = await resolveApplyTarget(userId, parsed.data.targetUserId);
+  if (!scope) return { ok: false, message: "Plan not found." };
 
   const plan = await plansRepo.findById(userId, parsed.data.planId);
   if (!plan) return { ok: false, message: "Plan not found." };
   if (plan.days.length === 0) return { ok: false, message: "Add a workout to the plan first." };
 
-  const result = await plansRepo.applyToCalendar(userId, plan.id, parsed.data.startMonday);
+  const result = await calendarPlans.apply(scope, plan.id, parsed.data.startMonday);
   if (!result) return { ok: false, message: "Plan not found." };
 
-  if (result.created > 0) {
-    revalidatePath("/app");
-    revalidatePath("/app/stats");
-  }
+  if (result.created > 0) revalidateCalendar(scope);
   const range = planDateRange(parsed.data.startMonday, plan.weeks);
   return { ok: true, ...result, ...range, month: monthOf(parsed.data.startMonday) };
 }

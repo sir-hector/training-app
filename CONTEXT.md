@@ -37,7 +37,7 @@ One training session on one date in a user's calendar, with a type, optional not
 _Avoid_: Training, session, activity
 
 **Assigned workout**:
-A workout a trainer added to their student's calendar. It belongs to the student's calendar; the trainer may edit or delete it, but only the student marks it done.
+A workout a trainer added to their student's calendar, one at a time or by applying a plan. It belongs to the student's calendar; the trainer may edit or delete it, but only the student marks it done.
 _Avoid_: Trainer workout, prescribed workout
 
 **Workout structure**:
@@ -45,7 +45,7 @@ The optional detail of a workout: exercises with sets for strength work, repeats
 _Avoid_: Details, program
 
 **Plan**:
-A reusable multi-week program of plan days that can be applied to a calendar starting on a Monday.
+A reusable multi-week program of plan days that can be applied to a calendar starting on a Monday: the owner's own, or a student's, where it creates assigned workouts.
 _Avoid_: Template, program, block
 
 **Plan day**:

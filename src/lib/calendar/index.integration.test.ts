@@ -16,17 +16,20 @@
  * | Add workouts                            | yes     | yes     |
  * | Edit/delete workouts the trainer added  | yes     | yes     |
  * | Edit/delete workouts the student added  | no      | yes     |
+ * | Apply a plan (adds assigned workouts)   | yes     | yes     |
  * | Mark done / tick exercises / feedback   | no      | yes     |
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { coachingRelationships, users, workouts } from "@/db/schema";
+import { coachingRelationships, plans, users, workouts } from "@/db/schema";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { coaching } from "@/lib/coaching";
+import { plansRepo } from "@/lib/plans-repo";
 import { EMPTY_FEEDBACK } from "@/lib/workout-feedback";
 import { workoutsRepo } from "@/lib/workouts-repo";
 import {
+  calendarPlans,
   calendarWorkouts,
   creatorsOf,
   isAssigned,
@@ -75,6 +78,7 @@ beforeEach(async () => {
       ),
     );
   await db.delete(workouts).where(inArray(workouts.userId, all));
+  await db.delete(plans).where(inArray(plans.userId, all));
   await db.insert(coachingRelationships).values([
     { trainerId: A, studentId: B },
     { trainerId: D, studentId: E },
@@ -247,6 +251,113 @@ describe("edit/delete workouts the student added", () => {
     expect((await calendarWorkouts.update(s, w.id, { notes: "mine" }))?.notes).toBe("mine");
     expect(await calendarWorkouts.delete(s, w.id)).toBe(true);
     expect(await rowOf(w.id)).toBeNull();
+  });
+});
+
+describe("apply a plan", () => {
+  // The plan's weeks, far from DATE and from the other specs.
+  const MONDAY = "2041-06-03";
+  const SUNDAY = "2041-06-09";
+
+  /** A 1-week plan of `owner`'s: run on Monday, gym on Thursday. */
+  async function planOf(owner: string) {
+    const plan = await plansRepo.create(owner, { name: `Plan of ${owner}`, weeks: 1 });
+    await plansRepo.addDay(owner, plan.id, { weekIndex: 0, dayOfWeek: 0, type: "run" });
+    await plansRepo.addDay(owner, plan.id, { weekIndex: 0, dayOfWeek: 3, type: "gym" });
+    return plan;
+  }
+
+  const week = (userId: string) => workoutsRepo.listByDateRange(userId, MONDAY, SUNDAY);
+
+  it("trainer: yes, every workout lands on the student's calendar as created by the trainer", async () => {
+    const plan = await planOf(A);
+    const s = await trainerOnB();
+    expect(await calendarPlans.preview(s, plan.id, MONDAY)).toMatchObject({ toAdd: 2, skipped: 0 });
+    expect(await calendarPlans.apply(s, plan.id, MONDAY)).toEqual({ created: 2, skipped: 0 });
+
+    const onStudent = await week(B);
+    expect(onStudent.map((w) => [w.date, w.type, w.userId, w.createdBy])).toEqual([
+      [MONDAY, "run", B, A],
+      ["2041-06-06", "gym", B, A],
+    ]);
+    expect(onStudent.every(isAssigned)).toBe(true);
+    // Nothing on the trainer's own calendar.
+    expect(await week(A)).toEqual([]);
+  });
+
+  it("trainer: duplicates are matched against the student's calendar, not the trainer's", async () => {
+    const plan = await planOf(A);
+    // The student already has a run that Monday; the trainer has a gym that
+    // Thursday, which must not count.
+    await workoutsRepo.create(B, { createdBy: B, date: MONDAY, type: "run" });
+    await workoutsRepo.create(A, { createdBy: A, date: "2041-06-06", type: "gym" });
+
+    const s = await trainerOnB();
+    expect(await calendarPlans.preview(s, plan.id, MONDAY)).toEqual({
+      from: MONDAY,
+      to: SUNDAY,
+      toAdd: 1,
+      skipped: 1,
+      untouched: 0,
+    });
+    expect(await calendarPlans.apply(s, plan.id, MONDAY)).toEqual({ created: 1, skipped: 1 });
+    expect((await week(B)).map((w) => [w.date, w.type, w.createdBy])).toEqual([
+      [MONDAY, "run", B],
+      ["2041-06-06", "gym", A],
+    ]);
+    expect(await week(A)).toHaveLength(1);
+  });
+
+  it("student (owner): yes, on their own calendar, created by themselves", async () => {
+    const plan = await planOf(B);
+    expect(await calendarPlans.apply(await studentB(), plan.id, MONDAY)).toEqual({
+      created: 2,
+      skipped: 0,
+    });
+    const own = await week(B);
+    expect(own.map((w) => w.createdBy)).toEqual([B, B]);
+    expect(own.some(isAssigned)).toBe(false);
+  });
+
+  it("non-student: no scope resolves, so there is nothing to apply with", async () => {
+    await planOf(A);
+    expect(await resolveCalendar(A, C)).toBeNull();
+    expect(await resolveCalendar(A, E)).toBeNull();
+    expect(await week(C)).toEqual([]);
+    expect(await week(E)).toEqual([]);
+  });
+
+  it("ended student: no scope resolves once the relationship ends", async () => {
+    await planOf(A);
+    const [rel] = await coaching.studentsOf(A);
+    expect(await coaching.endRelationship(A, rel.id)).toBe(true);
+    expect(await resolveCalendar(A, B)).toBeNull();
+    expect(await week(B)).toEqual([]);
+  });
+
+  it("another user's plan: null, nothing written, even on a calendar the trainer may plan", async () => {
+    const theirs = await planOf(D);
+    const s = await trainerOnB();
+    expect(await calendarPlans.preview(s, theirs.id, MONDAY)).toBeNull();
+    expect(await calendarPlans.apply(s, theirs.id, MONDAY)).toBeNull();
+    expect(await week(B)).toEqual([]);
+    expect(await week(A)).toEqual([]);
+    // Nor can the student apply their trainer's plan to themselves.
+    const mine = await planOf(A);
+    expect(await calendarPlans.apply(await studentB(), mine.id, MONDAY)).toBeNull();
+    expect(await week(B)).toEqual([]);
+  });
+
+  it("crafted target id: an unknown or unrelated id resolves nothing, so nothing is written anywhere", async () => {
+    await planOf(A);
+    expect(await resolveCalendar(A, `nobody-${run}`)).toBeNull();
+    expect(await resolveCalendar(A, "00000000-0000-4000-8000-000000000000")).toBeNull();
+    // Even a forged scope only reaches the calendar named in it.
+    const plan = await planOf(C);
+    const forged: CalendarScope = { viewerId: C, ownerId: C, access: "owner" };
+    await calendarPlans.apply(forged, plan.id, MONDAY);
+    expect(await week(B)).toEqual([]);
+    expect(await week(A)).toEqual([]);
   });
 });
 

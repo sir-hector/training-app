@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
+import { plansRepo, type ApplyPreview, type ApplyResult } from "@/lib/plans-repo";
 import {
   workoutsRepo,
   type CreateWorkoutInput,
@@ -51,6 +52,7 @@ export async function resolveCalendar(
  * | Add workouts                            | yes     | yes     |
  * | Edit/delete workouts the trainer added  | yes     | yes     |
  * | Edit/delete workouts the student added  | no      | yes     |
+ * | Apply a plan (adds assigned workouts)   | yes     | yes     |
  * | Mark done / tick exercises / feedback   | no      | yes     |
  *
  * The owner's own writes are unscoped; a trainer's writes carry
@@ -88,6 +90,28 @@ export const calendarWorkouts = {
   /** Whether the viewer may edit or delete `workout` (for the UI; the repo enforces it). */
   canEdit(scope: CalendarScope, workout: Pick<Workout, "createdBy">): boolean {
     return scope.access === "owner" || workout.createdBy === scope.viewerId;
+  },
+};
+
+/**
+ * Applying a plan is "add workouts" in bulk, so it follows the same row of
+ * the table: the plan must be the viewer's own (`plansRepo` scopes it to
+ * `viewerId`), the workouts land on `scope.ownerId`'s calendar, each
+ * recorded as created by the viewer, and duplicates are matched against
+ * the target calendar, not the viewer's.
+ */
+export const calendarPlans = {
+  /** What applying the viewer's plan to this calendar would add and skip; null for a plan the viewer doesn't own. */
+  preview(scope: CalendarScope, planId: string, startMonday: string): Promise<ApplyPreview | null> {
+    return plansRepo.previewApply(scope.viewerId, planId, startMonday, scope.ownerId);
+  },
+
+  /** Stamp the viewer's plan onto this calendar; null (nothing written) for a plan the viewer doesn't own. */
+  apply(scope: CalendarScope, planId: string, startMonday: string): Promise<ApplyResult | null> {
+    return plansRepo.applyToCalendar(scope.viewerId, planId, startMonday, {
+      targetUserId: scope.ownerId,
+      createdBy: scope.viewerId,
+    });
   },
 };
 

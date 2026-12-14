@@ -9,6 +9,8 @@ import { AppNav } from "@/components/app-nav";
 import { ApplyPlanDialog } from "@/components/plans/apply-plan-dialog";
 import { PlanGrid } from "@/components/plans/plan-grid";
 import { PlanSettings } from "@/components/plans/plan-settings";
+import { coaching } from "@/lib/coaching";
+import { displayName } from "@/lib/display-name";
 import { plansRepo } from "@/lib/plans-repo";
 
 export const metadata: Metadata = {
@@ -28,8 +30,13 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
   // Someone else's plan looks exactly like a missing one.
   if (!plan) notFound();
 
-  // Same "today" as the calendar: the user's timezone (see lib/today).
-  const today = await getToday();
+  // Same "today" as the calendar: the user's timezone (see lib/today). The
+  // plan can be applied to any active student's calendar as well as one's own.
+  const [today, relationships] = await Promise.all([
+    getToday(),
+    coaching.studentsOf(session.user.id),
+  ]);
+  const students = relationships.map((r) => ({ id: r.student.id, name: displayName(r.student) }));
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-5 px-3 py-4 sm:p-8">
@@ -59,6 +66,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           weeks={plan.weeks}
           workoutCount={plan.days.length}
           todayIso={today}
+          students={students}
         />
       </div>
 
