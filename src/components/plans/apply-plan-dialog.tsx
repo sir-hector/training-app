@@ -20,8 +20,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { isIsoDate, nextMondayOnOrAfter, planDateRange, snapToMonday } from "@/lib/plan-dates";
 import { cn } from "@/lib/utils";
+
+/** A student the plan can be applied to, with the name shown in the UI. */
+export type StudentOption = { id: string; name: string };
 
 type Props = {
   planId: string;
@@ -30,13 +40,25 @@ type Props = {
   workoutCount: number;
   /** Server's "today", "YYYY-MM-DD"; the default start is the next Monday. */
   todayIso: string;
+  /** The user's active students; the "Whose calendar" select only shows when there are any. */
+  students?: StudentOption[];
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const long = (iso: string) => format(parseISO(iso), "EEE d MMM yyyy");
 
+/** The select's value for the user's own calendar (user ids never collide with it). */
+const ME = "me";
+
 /** Pick a start (snapped to its week's Monday), preview, confirm. */
-export function ApplyPlanDialog({ planId, planName, weeks, workoutCount, todayIso }: Props) {
+export function ApplyPlanDialog({
+  planId,
+  planName,
+  weeks,
+  workoutCount,
+  todayIso,
+  students = [],
+}: Props) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
   const empty = workoutCount === 0;
@@ -65,6 +87,7 @@ export function ApplyPlanDialog({ planId, planName, weeks, workoutCount, todayIs
             weeks={weeks}
             workoutCount={workoutCount}
             todayIso={todayIso}
+            students={students}
             onClose={() => setOpen(false)}
           />
         </DialogContent>
@@ -73,7 +96,7 @@ export function ApplyPlanDialog({ planId, planName, weeks, workoutCount, todayIs
   );
 }
 
-/** Per start Monday: undefined while loading, or the server's answer. */
+/** Per target and start Monday: undefined while loading, or the server's answer. */
 type Previews = Record<string, ApplyPlanPreview>;
 
 const PREVIEW_FAILED: ApplyPlanPreview = { ok: false, message: "Preview unavailable." };
@@ -84,9 +107,15 @@ function ApplyBody({
   weeks,
   workoutCount,
   todayIso,
+  students = [],
   onClose,
 }: Props & { onClose: () => void }) {
   const [date, setDate] = useState(() => nextMondayOnOrAfter(todayIso));
+  const [targetId, setTargetId] = useState(ME);
+  const student = students.find((s) => s.id === targetId) ?? null;
+  // Who the workouts land with; undefined means the caller's own calendar.
+  const targetUserId = student?.id;
+  const calendar = student ? `${student.name}’s calendar` : "your calendar";
   const [previews, setPreviews] = useState<Previews>({});
   const [result, setResult] = useState<ApplyPlanResult | null>(null);
   const [pending, startApply] = useTransition();
@@ -97,31 +126,38 @@ function ApplyBody({
   const range = start ? planDateRange(start, weeks) : null;
   const done = result?.ok ? result : null;
 
-  // Fetch each start's preview once. State is only set when the request
-  // settles, so the loading state is simply "no answer for this start yet".
+  // Fetch each (target, start) preview once. State is only set when the
+  // request settles, so the loading state is simply "no answer yet".
   const requestPreview = useCallback(
-    (monday: string) => {
-      if (requested.current.has(monday)) return;
-      requested.current.add(monday);
+    (target: string | undefined, monday: string) => {
+      const key = `${target ?? ME}:${monday}`;
+      if (requested.current.has(key)) return;
+      requested.current.add(key);
       const settle = (preview: ApplyPlanPreview) =>
-        setPreviews((prev) => ({ ...prev, [monday]: preview }));
-      previewApplyPlan(planId, monday).then(settle, () => settle(PREVIEW_FAILED));
+        setPreviews((prev) => ({ ...prev, [key]: preview }));
+      previewApplyPlan(planId, monday, target).then(settle, () => settle(PREVIEW_FAILED));
     },
     [planId],
   );
 
-  // The initial start date; later ones are requested from the change handler.
+  // The initial start date; later ones are requested from the change handlers.
   const initialStart = useRef(start);
   useEffect(() => {
-    if (initialStart.current) requestPreview(initialStart.current);
+    if (initialStart.current) requestPreview(undefined, initialStart.current);
   }, [requestPreview]);
 
   const changeDate = (value: string) => {
     setDate(value);
-    if (isIsoDate(value)) requestPreview(snapToMonday(value));
+    if (isIsoDate(value)) requestPreview(targetUserId, snapToMonday(value));
   };
 
-  const preview = start ? previews[start] : undefined;
+  const changeTarget = (value: string | null) => {
+    const next = value ?? ME;
+    setTargetId(next);
+    if (start) requestPreview(next === ME ? undefined : next, start);
+  };
+
+  const preview = start ? previews[`${targetUserId ?? ME}:${start}`] : undefined;
   const loaded = preview?.ok ? preview : null;
   // If the preview fails, fall back to the plan's own count and let the
   // server skip duplicates anyway.
@@ -130,7 +166,7 @@ function ApplyBody({
 
   const confirm = () => {
     if (!start) return;
-    startApply(async () => setResult(await applyPlan(planId, start)));
+    startApply(async () => setResult(await applyPlan(planId, start, targetUserId)));
   };
 
   if (done) {
@@ -140,7 +176,8 @@ function ApplyBody({
           <DialogTitle>Plan applied</DialogTitle>
           <DialogDescription data-testid="apply-result">
             Added {plural(done.created, "workout")}
-            {done.skipped > 0 && `, skipped ${done.skipped} already on your calendar`}.{" "}
+            {student && ` to ${calendar}`}
+            {done.skipped > 0 && `, skipped ${done.skipped} already on ${calendar}`}.{" "}
             {long(done.from)} to {long(done.to)}.
           </DialogDescription>
         </DialogHeader>
@@ -150,7 +187,7 @@ function ApplyBody({
             Close
           </Button>
           <Link
-            href={`/app?month=${done.month}`}
+            href={`${student ? `/app/students/${encodeURIComponent(student.id)}` : "/app"}?month=${done.month}`}
             className={cn(buttonVariants({ variant: "default" }))}
           >
             <CalendarCheck data-icon="inline-start" aria-hidden />
@@ -166,11 +203,42 @@ function ApplyBody({
       <DialogHeader>
         <DialogTitle>Apply to calendar</DialogTitle>
         <DialogDescription>
-          Adds the workouts in “{planName}” to your calendar. Any already there are skipped.
+          Adds the workouts in “{planName}” to {calendar}. Any already there are skipped.
         </DialogDescription>
       </DialogHeader>
 
       <div className="-mx-4 flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-0.5">
+        {students.length > 0 && (
+          <Field>
+            <FieldLabel htmlFor="apply-target">Whose calendar</FieldLabel>
+            <Select
+              items={[
+                { value: ME, label: "Me" },
+                ...students.map((s) => ({ value: s.id, label: s.name })),
+              ]}
+              value={targetId}
+              onValueChange={changeTarget}
+              disabled={pending}
+            >
+              <SelectTrigger id="apply-target" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ME}>Me</SelectItem>
+                {students.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>
+              {student
+                ? `Workouts are added to ${student.name}’s calendar as assigned by you.`
+                : "Pick a student to plan their calendar instead of yours."}
+            </FieldDescription>
+          </Field>
+        )}
         <Field>
           <FieldLabel htmlFor="apply-start">Start date</FieldLabel>
           <input
@@ -204,18 +272,18 @@ function ApplyBody({
               {!preview && (
                 <p className="text-muted-foreground flex items-center gap-1.5">
                   <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                  Checking your calendar…
+                  Checking {calendar}…
                 </p>
               )}
               {preview && !preview.ok && (
                 <p className="text-muted-foreground">
-                  Couldn’t check your calendar. Workouts already there are still skipped.
+                  Couldn’t check {calendar}. Workouts already there are still skipped.
                 </p>
               )}
               {loaded && loaded.skipped > 0 && (
                 <p data-testid="apply-skipped" className="flex items-start gap-1.5">
                   <CalendarX2 className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                  {loaded.skipped} already on your calendar will be skipped.
+                  {loaded.skipped} already on {calendar} will be skipped.
                 </p>
               )}
               {loaded && loaded.untouched > 0 && (
@@ -233,7 +301,7 @@ function ApplyBody({
 
         {nothingToAdd && (
           <p data-testid="apply-nothing" className="text-sm font-medium">
-            Every workout in this plan is already on your calendar for these weeks. Pick a different
+            Every workout in this plan is already on {calendar} for these weeks. Pick a different
             start date.
           </p>
         )}
