@@ -38,6 +38,7 @@ index on trainer_id). `coaching_invites` (uuid id, trainer_id fk cascade, token_
 used_at, used_by fk set null, created_at).
 
 Module `src/lib/coaching/index.ts`, acting user id first everywhere:
+
 - `createInvite(trainerId) -> { token, expiresAt }`: 32 random bytes base64url, store sha256 only.
 - `previewInvite(viewerId, token)`: not in the ticket, needed so the invite page can show the trainer
   and errors without consuming the token.
