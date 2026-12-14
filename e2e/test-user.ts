@@ -81,9 +81,19 @@ export async function clearTestCoaching(): Promise<void> {
        or trainer_email in (${`${E2E_USER_ID}@test.invalid`}, ${`${E2E_USER2_ID}@test.invalid`})`;
 }
 
-/** Start each test from an empty calendar for the e2e user. */
+/** Make the first e2e user the second one's trainer, straight in the database. */
+export async function coachSecondUser(): Promise<void> {
+  const db = sql();
+  await db`insert into users (id, name, email)
+    values (${E2E_USER2_ID}, ${"E2E Student"}, ${`${E2E_USER2_ID}@test.invalid`})
+    on conflict (id) do nothing`;
+  await db`insert into coaching_relationships (trainer_id, student_id)
+    values (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}
+
+/** Start each test from an empty calendar for the e2e user (and the second user). */
 export async function clearTestWorkouts(): Promise<void> {
-  await sql()`delete from workouts where user_id = ${E2E_USER_ID}`;
+  await sql()`delete from workouts where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
 }
 
 /** Start each plans test with no plans for the e2e user (plan days cascade). */

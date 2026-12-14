@@ -1,5 +1,6 @@
 import type { DailyCheckin, Workout } from "@/db/schema";
 import { WEEKDAYS, type MonthGrid as MonthGridData } from "@/lib/calendar-grid";
+import type { ReadinessCheckin } from "@/lib/checkins-repo";
 import { DayCell } from "./day-cell";
 
 type Props = {
@@ -8,8 +9,8 @@ type Props = {
   todayIso: string;
   /** Workouts covering the whole grid range (incl. padding days). */
   workouts: Workout[];
-  /** Daily check-ins covering the same range. */
-  checkins: DailyCheckin[];
+  /** Daily check-ins covering the same range (weight-free for a trainer's view). */
+  checkins: (DailyCheckin | ReadinessCheckin)[];
 };
 
 export function MonthGrid({ grid, todayIso, workouts, checkins }: Props) {

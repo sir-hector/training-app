@@ -307,6 +307,43 @@ describe("plansRepo.applyToCalendar", () => {
   });
 });
 
+describe("plansRepo.applyToCalendar with a target (ADR 0001)", () => {
+  it("stamps the plan onto another calendar with the given creator", async () => {
+    const plan = await plansRepo.create(userA, { name: "For B", weeks: 1 });
+    await plansRepo.addDay(userA, plan.id, { weekIndex: 0, dayOfWeek: 0, type: "run" });
+    // B already has a run that Monday: skipped, like on one's own calendar.
+    await db
+      .insert(workouts)
+      .values({ userId: userB, createdBy: userB, date: "2037-01-05", type: "run" });
+    await plansRepo.addDay(userA, plan.id, { weekIndex: 0, dayOfWeek: 1, type: "gym" });
+
+    expect(
+      await plansRepo.applyToCalendar(userA, plan.id, "2037-01-05", {
+        targetUserId: userB,
+        createdBy: userA,
+      }),
+    ).toEqual({ created: 1, skipped: 1 });
+    const created = await workoutsOf(userB, "2037-01-05", "2037-01-11");
+    expect(created.map((w) => [w.date, w.type, w.createdBy])).toEqual([
+      ["2037-01-05", "run", userB],
+      ["2037-01-06", "gym", userA],
+    ]);
+    // Nothing landed on A's own calendar.
+    expect(await workoutsOf(userA, "2037-01-05", "2037-01-11")).toEqual([]);
+  });
+
+  it("by default applies to the owner's own calendar, created by the owner", async () => {
+    const plan = await plansRepo.create(userA, { name: "Mine", weeks: 1 });
+    await plansRepo.addDay(userA, plan.id, { weekIndex: 0, dayOfWeek: 0, type: "run" });
+    expect(await plansRepo.applyToCalendar(userA, plan.id, "2037-02-02")).toEqual({
+      created: 1,
+      skipped: 0,
+    });
+    const [w] = await workoutsOf(userA, "2037-02-02", "2037-02-08");
+    expect(w.createdBy).toBe(userA);
+  });
+});
+
 describe("CRITICAL: cross-user access is refused for every method", () => {
   it("findById / list never expose another user's plan", async () => {
     const b = await plansRepo.create(userB, { name: "B's secret", weeks: 2 });

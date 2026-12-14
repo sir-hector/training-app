@@ -71,6 +71,7 @@ export default async function StudentsPage() {
                 startedAt={r.startedAt}
                 endedAt={null}
                 timeZone={timeZone}
+                href={`/app/students/${encodeURIComponent(r.student.id)}`}
               >
                 <EndCoachingButton
                   relationshipId={r.id}

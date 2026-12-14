@@ -17,6 +17,19 @@ export type UpdatePlanPatch = { name?: string; weeks?: number };
 
 export type ApplyResult = { created: number; skipped: number };
 
+/**
+ * Where `applyToCalendar` writes. Defaults to the plan owner's own calendar;
+ * a trainer applying a plan to a student passes the student as `targetUserId`
+ * and themselves as `createdBy`. Authorization is the caller's job
+ * (`lib/calendar`), as with `workoutsRepo`.
+ */
+export type ApplyTarget = {
+  /** Whose calendar receives the workouts. */
+  targetUserId: string;
+  /** Recorded as each workout's creator. */
+  createdBy: string;
+};
+
 export type ApplyPreview = {
   /** First (Monday) and last (Sunday) date the plan covers. */
   from: string;
@@ -77,7 +90,12 @@ function ownedPlanIds(userId: string) {
  * `userId`, so another user's plan yields null), compute its dated workouts,
  * read the user's own workouts in the plan's range, and match them.
  */
-async function prepareApply(userId: string, planId: string, startMonday: string) {
+async function prepareApply(
+  userId: string,
+  planId: string,
+  startMonday: string,
+  targetUserId: string,
+) {
   // Validate before touching the database (throws for a non-Monday).
   planDayDate(startMonday, 0, 0);
   const [plan] = await db
@@ -98,7 +116,7 @@ async function prepareApply(userId: string, planId: string, startMonday: string)
       .from(workouts)
       .where(
         and(
-          eq(workouts.userId, userId),
+          eq(workouts.userId, targetUserId),
           gte(workouts.date, range.from),
           lte(workouts.date, range.to),
         ),
@@ -293,8 +311,9 @@ export const plansRepo = {
     userId: string,
     planId: string,
     startMonday: string,
+    targetUserId: string = userId,
   ): Promise<ApplyPreview | null> {
-    const prepared = await prepareApply(userId, planId, startMonday);
+    const prepared = await prepareApply(userId, planId, startMonday, targetUserId);
     if (!prepared) return null;
     const { match, range } = prepared;
     return {
@@ -323,8 +342,9 @@ export const plansRepo = {
     userId: string,
     planId: string,
     startMonday: string,
+    target: ApplyTarget = { targetUserId: userId, createdBy: userId },
   ): Promise<ApplyResult | null> {
-    const prepared = await prepareApply(userId, planId, startMonday);
+    const prepared = await prepareApply(userId, planId, startMonday, target.targetUserId);
     if (!prepared) return null;
     const { match } = prepared;
     // Known race: the existing workouts are read before the INSERT (neon-http
@@ -336,7 +356,8 @@ export const plansRepo = {
       .insert(workouts)
       .values(
         match.toInsert.map((p) => ({
-          userId,
+          userId: target.targetUserId,
+          createdBy: target.createdBy,
           date: p.date,
           type: p.type,
           notes: p.notes,

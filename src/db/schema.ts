@@ -104,6 +104,11 @@ export const workouts = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * Who added the workout: the owner, or their trainer for an assigned
+     * workout (see ADR 0001). Null once that user is deleted.
+     */
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     /** Day precision, stored as a DATE; read/written as "YYYY-MM-DD". */
     date: date("date", { mode: "string" }).notNull(),
     type: workoutTypeEnum("type").notNull(),
@@ -129,6 +134,7 @@ export const workouts = pgTable(
   },
   (t) => [
     index("workouts_user_id_date_idx").on(t.userId, t.date),
+    index("workouts_created_by_idx").on(t.createdBy),
     check(
       "workouts_effort_range",
       sql`${t.effort} between ${sql.raw(String(FEEDBACK_LIMITS.effort.min))} and ${sql.raw(String(FEEDBACK_LIMITS.effort.max))}`,
