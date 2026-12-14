@@ -79,8 +79,12 @@ The combined picture of sleep, energy, and soreness from daily check-ins; a fall
 _Avoid_: Recovery score, form
 
 **Flag**:
-A warning shown to a trainer next to a student: pain reported, readiness dropping, or no check-in for several days.
+A warning shown to a trainer next to a student on the Students list, computed from the student's recent data: pain reported (in the last 7 days), readiness dropping (the last 3 check-ins clearly below the 14 days before), or no check-in for 5 days (only for a student who has checked in before).
 _Avoid_: Alert, notification
+
+**Weight sharing**:
+A student's choice, per coaching relationship and off by default, to let their trainer see their body weight. Sleep, energy and soreness are always visible to the trainer; weight never leaves the database for them until the student turns sharing on in Settings.
+_Avoid_: Weight permission, privacy setting
 
 ## Example dialogue
 

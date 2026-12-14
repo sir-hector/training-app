@@ -20,14 +20,13 @@ export function ShareWeightSwitch({ relationshipId, trainerName, shared }: Props
   const id = useId();
   const [pending, start] = useTransition();
   const [optimistic, setOptimistic] = useOptimistic(shared);
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ ok: true } | { ok: false; message: string } | null>(null);
 
   const change = (value: boolean) => {
-    setError(null);
+    setStatus(null);
     start(async () => {
       setOptimistic(value);
-      const result = await setShareWeight(relationshipId, value);
-      if (!result.ok) setError(result.message);
+      setStatus(await setShareWeight(relationshipId, value));
     });
   };
 
@@ -50,11 +49,10 @@ export function ShareWeightSwitch({ relationshipId, trainerName, shared }: Props
           data-slot="share-weight"
         />
       </div>
-      {error && (
-        <p role="alert" className="text-destructive text-sm">
-          {error}
-        </p>
-      )}
+      <p role="status" className="text-muted-foreground text-sm empty:hidden">
+        {status?.ok === true && !pending && "Saved"}
+        {status?.ok === false && <span className="text-destructive">{status.message}</span>}
+      </p>
     </div>
   );
 }
