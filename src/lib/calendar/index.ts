@@ -1,6 +1,7 @@
 import { inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
+import { checkinsRepo, type DailyCheckin } from "@/lib/checkins-repo";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
 import { plansRepo, type ApplyPreview, type ApplyResult } from "@/lib/plans-repo";
@@ -112,6 +113,26 @@ export const calendarPlans = {
       targetUserId: scope.ownerId,
       createdBy: scope.viewerId,
     });
+  },
+};
+
+/**
+ * Check-ins seen through a calendar scope. The owner reads their own rows;
+ * a trainer reads through the coaching relationship, which masks body
+ * weight in SQL unless the student shares it (`checkinsRepo.listForTrainer`).
+ */
+export const calendarCheckins = {
+  list(scope: CalendarScope, from: string, to: string): Promise<DailyCheckin[]> {
+    return scope.access === "trainer"
+      ? checkinsRepo.listForTrainer(scope.viewerId, scope.ownerId, from, to)
+      : checkinsRepo.listByDateRange(scope.ownerId, from, to);
+  },
+
+  /** Whether the viewer may see body weight on this calendar: always for the owner. */
+  weightVisible(scope: CalendarScope): Promise<boolean> {
+    return scope.access === "trainer"
+      ? coaching.weightSharedWith(scope.viewerId, scope.ownerId)
+      : Promise.resolve(true);
   },
 };
 

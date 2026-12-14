@@ -1,6 +1,6 @@
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { dailyCheckins, type DailyCheckin } from "@/db/schema";
+import { coachingRelationships, dailyCheckins, type DailyCheckin } from "@/db/schema";
 
 export type { DailyCheckin };
 
@@ -35,9 +35,11 @@ const READINESS_COLUMNS = {
 };
 
 /**
- * Data access for daily check-ins. **Every method takes `userId` first and
- * scopes its query to it**, like `workoutsRepo`: no method here can return
- * or touch another user's rows.
+ * Data access for daily check-ins. **Every method takes the acting user's
+ * id first and scopes its query to it**, like `workoutsRepo`: no method here
+ * can return or touch another user's rows, except `listForTrainer`, which
+ * reads a student's rows through the active coaching relationship and masks
+ * body weight in SQL unless the student shares it.
  *
  * A check-in is addressed by (user, date), never by id: there is at most one
  * per user per day.
@@ -99,6 +101,46 @@ export const checkinsRepo = {
       .where(
         and(
           eq(dailyCheckins.userId, userId),
+          gte(dailyCheckins.date, from),
+          lte(dailyCheckins.date, to),
+        ),
+      )
+      .orderBy(asc(dailyCheckins.date));
+  },
+
+  /**
+   * A student's check-ins as their trainer may see them: `from <= date <= to`,
+   * oldest first, **through the active coaching relationship** (no such
+   * relationship, no rows). Body weight is masked in the query itself, so it
+   * never leaves the database unless `share_weight` is on; a `weightKg` of
+   * null means "not shared or not recorded", and the chart is only shown
+   * when `coaching.weightSharedWith` says so.
+   */
+  async listForTrainer(
+    trainerId: string,
+    studentId: string,
+    from: string,
+    to: string,
+  ): Promise<DailyCheckin[]> {
+    return db
+      .select({
+        ...READINESS_COLUMNS,
+        weightKg: sql<
+          number | null
+        >`case when ${coachingRelationships.shareWeight} then ${dailyCheckins.weightKg}::float8 else null end`,
+      })
+      .from(dailyCheckins)
+      .innerJoin(
+        coachingRelationships,
+        and(
+          eq(coachingRelationships.studentId, dailyCheckins.userId),
+          eq(coachingRelationships.trainerId, trainerId),
+          isNull(coachingRelationships.endedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(dailyCheckins.userId, studentId),
           gte(dailyCheckins.date, from),
           lte(dailyCheckins.date, to),
         ),
