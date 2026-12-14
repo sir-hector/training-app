@@ -64,6 +64,13 @@
       "when": 1797237360499,
       "tag": "0008_workout_created_by",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797243358757,
+      "tag": "0009_share_weight",
+      "breakpoints": true
     }
   ]
 }
