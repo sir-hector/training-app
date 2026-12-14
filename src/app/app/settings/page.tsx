@@ -7,6 +7,8 @@ import { EndCoachingButton } from "@/components/coaching/end-coaching-button";
 import { PendingRequest } from "@/components/coaching/pending-request";
 import { PersonRow } from "@/components/coaching/person-row";
 import { RequestTrainerForm } from "@/components/coaching/request-trainer-form";
+import { ShareWeightSwitch } from "@/components/coaching/share-weight-switch";
+import { Separator } from "@/components/ui/separator";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
 import { getUserTimeZone } from "@/lib/today/server";
@@ -41,7 +43,7 @@ export default async function SettingsPage() {
           Trainer
         </h2>
         {trainer ? (
-          <div className="bg-card rounded-xl border p-3 sm:p-4">
+          <div className="bg-card flex flex-col gap-3 rounded-xl border p-3 sm:p-4">
             <PersonRow
               person={trainer.trainer}
               startedAt={trainer.startedAt}
@@ -54,6 +56,12 @@ export default async function SettingsPage() {
                 role="student"
               />
             </PersonRow>
+            <Separator />
+            <ShareWeightSwitch
+              relationshipId={trainer.id}
+              trainerName={displayName(trainer.trainer)}
+              shared={trainer.shareWeight}
+            />
           </div>
         ) : (
           <div className="bg-card flex flex-col gap-3 rounded-xl border p-3 sm:p-4">

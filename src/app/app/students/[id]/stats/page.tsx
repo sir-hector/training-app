@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   title: "Student stats · Training App",
 };
 
-/** A trainer's read-only view of a student's stats (no body weight). */
+/** A trainer's read-only view of a student's stats; body weight only if the student shares it. */
 export default async function StudentStatsPage({ params }: { params: Promise<{ id: string }> }) {
   const [session, { id }] = await Promise.all([auth(), params]);
   // The proxy already redirects anonymous visitors; this is the real check.
