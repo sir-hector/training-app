@@ -12,6 +12,7 @@ import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedb
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
 import { workoutsRepo } from "@/lib/workouts-repo";
+import { revalidateCalendar } from "./revalidate-calendar";
 
 const createWorkoutSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
@@ -41,19 +42,6 @@ async function resolveTarget(
   const parsed = ownerIdSchema.safeParse(owner);
   if (!parsed.success) return null;
   return resolveCalendar(viewerId, parsed.data);
-}
-
-/**
- * Refresh every view of the calendar that changed: the owner's own pages
- * and, when a trainer made the change, their view of the student.
- */
-function revalidateCalendar(scope: CalendarScope): void {
-  revalidatePath("/app");
-  revalidatePath("/app/stats");
-  if (scope.access === "trainer") {
-    revalidatePath(`/app/students/${scope.ownerId}`);
-    revalidatePath(`/app/students/${scope.ownerId}/stats`);
-  }
 }
 
 export type CreateWorkoutState =
