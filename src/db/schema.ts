@@ -359,3 +359,20 @@ export const coachingRequests = pgTable(
 );
 
 export type CoachingRequest = typeof coachingRequests.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Calendar feeds: one private iCal subscription URL per user, for their own
+// calendar only. The token is a bearer secret carried only in the URL; the
+// database keeps its SHA-256, like invite links.
+// ---------------------------------------------------------------------------
+
+export const calendarFeeds = pgTable("calendar_feeds", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** SHA-256 of the token; the token itself is only ever in the feed URL. */
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+export type CalendarFeed = typeof calendarFeeds.$inferSelect;

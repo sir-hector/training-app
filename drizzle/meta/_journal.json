@@ -71,6 +71,13 @@
       "when": 1797243358757,
       "tag": "0009_share_weight",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797340747683,
+      "tag": "0010_calendar_feeds",
+      "breakpoints": true
     }
   ]
 }
