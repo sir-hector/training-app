@@ -35,6 +35,7 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { useWorkoutFields, WorkoutFields } from "@/components/workout-form/workout-fields";
 import { useCalendar } from "./calendar-context";
+import { WorkoutCommentsSection } from "./workout-comments-section";
 import { WorkoutFeedbackSection } from "./workout-feedback-section";
 import {
   exerciseProgress,
@@ -388,6 +389,9 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                 {state.message}
               </p>
             )}
+
+            {/* Owner and trainer comment on any workout, even one the trainer can't edit. */}
+            {workout && <WorkoutCommentsSection workoutId={workout.id} />}
           </div>
 
           <DialogFooter className="sm:justify-between">

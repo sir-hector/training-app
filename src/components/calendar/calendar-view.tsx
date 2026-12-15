@@ -1,6 +1,6 @@
 import { MonthGrid } from "@/components/calendar/month-grid";
 import { MonthNav } from "@/components/calendar/month-nav";
-import { calendarWorkouts, creatorsOf, type CalendarScope } from "@/lib/calendar";
+import { calendarComments, calendarWorkouts, creatorsOf, type CalendarScope } from "@/lib/calendar";
 import { getMonthGrid } from "@/lib/calendar-grid";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { CalendarProvider } from "./calendar-context";
@@ -45,12 +45,14 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath }: Pr
   const days = grid.weeks.flat();
   const from = days[0].iso;
   const to = days[days.length - 1].iso;
-  const [workouts, checkins] = await Promise.all([
+  const [workouts, checkins, comments] = await Promise.all([
     calendarWorkouts.list(scope, from, to),
     // A trainer sees that the student checked in, never their weight.
     trainer
       ? checkinsRepo.listReadinessByDateRange(scope.ownerId, from, to)
       : checkinsRepo.listByDateRange(scope.ownerId, from, to),
+    // Comment counts and the viewer's unread flags: one grouped query.
+    calendarComments.summaries(scope, from, to),
   ]);
   const creators = await creatorsOf(workouts);
 
@@ -62,6 +64,7 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath }: Pr
         access: scope.access,
         basePath,
         creators,
+        comments,
       }}
     >
       <MonthNav year={year} month={month} basePath={basePath} />

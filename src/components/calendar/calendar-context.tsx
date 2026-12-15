@@ -2,6 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import type { CalendarRole } from "@/lib/calendar/assigned";
+import type { CommentSummary } from "@/lib/comments";
 
 export type CalendarContextValue = {
   /**
@@ -16,6 +17,8 @@ export type CalendarContextValue = {
   basePath: string;
   /** Display names of users who added assigned workouts, by user id. */
   creators: Record<string, string>;
+  /** Comment count and the viewer's unread flag, by workout id; absent means no comments. */
+  comments: Record<string, CommentSummary>;
 };
 
 /** Today's single-user behaviour: the viewer's own calendar under /app. */
@@ -23,6 +26,7 @@ const OWN_CALENDAR: CalendarContextValue = {
   access: "owner",
   basePath: "/app",
   creators: {},
+  comments: {},
 };
 
 const CalendarContext = createContext<CalendarContextValue>(OWN_CALENDAR);
