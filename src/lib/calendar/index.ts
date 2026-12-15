@@ -2,6 +2,7 @@ import { inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { checkinsRepo, type DailyCheckin } from "@/lib/checkins-repo";
+import { commentsRepo, type CommentSummary, type WorkoutComment } from "@/lib/comments";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
 import { plansRepo, type ApplyPreview, type ApplyResult } from "@/lib/plans-repo";
@@ -16,6 +17,7 @@ import {
 import { isAssigned, type CalendarRole } from "./assigned";
 
 export { isAssigned, type CalendarRole };
+export type { CommentSummary, WorkoutComment };
 
 /**
  * A viewer's resolved access to one calendar. Only `resolveCalendar` makes
@@ -55,6 +57,9 @@ export async function resolveCalendar(
  * | Edit/delete workouts the student added  | no      | yes     |
  * | Apply a plan (adds assigned workouts)   | yes     | yes     |
  * | Mark done / tick exercises / feedback   | no      | yes     |
+ * | Read and post workout comments          | yes     | yes     |
+ * | Delete a workout comment                | own     | own     |
+ * | Edit a workout comment                  | no      | no      |
  *
  * The owner's own writes are unscoped; a trainer's writes carry
  * `{ createdBy: viewerId }`, which `workoutsRepo` puts in the WHERE clause,
@@ -91,6 +96,44 @@ export const calendarWorkouts = {
   /** Whether the viewer may edit or delete `workout` (for the UI; the repo enforces it). */
   canEdit(scope: CalendarScope, workout: Pick<Workout, "createdBy">): boolean {
     return scope.access === "owner" || workout.createdBy === scope.viewerId;
+  },
+};
+
+/**
+ * Workout comments, the comment rows of the table above. Owner and trainer
+ * read and post on any workout of the calendar, including ones the trainer
+ * can't edit; each deletes only their own (`author_id = viewer` in the
+ * WHERE); nobody edits. `commentsRepo` scopes every statement to the
+ * calendar's owner, so a workout or comment id from elsewhere matches nothing.
+ */
+export const calendarComments = {
+  /** The workout's thread, oldest first; null when the workout isn't on this calendar. */
+  list(scope: CalendarScope, workoutId: string): Promise<WorkoutComment[] | null> {
+    return commentsRepo.list(scope, workoutId);
+  },
+
+  /** Post as the viewer; null when the workout isn't on this calendar. */
+  post(scope: CalendarScope, workoutId: string, body: string): Promise<WorkoutComment | null> {
+    return commentsRepo.post(scope, workoutId, body);
+  },
+
+  /** False unless the comment is the viewer's own, on this calendar. */
+  delete(scope: CalendarScope, commentId: string): Promise<boolean> {
+    return commentsRepo.delete(scope, commentId);
+  },
+
+  /** The viewer has seen the thread; false when the workout isn't on this calendar. */
+  markRead(scope: CalendarScope, workoutId: string): Promise<boolean> {
+    return commentsRepo.markRead(scope, workoutId);
+  },
+
+  /** Counts and the viewer's unread flags for the range, in one query. */
+  summaries(
+    scope: CalendarScope,
+    from: string,
+    to: string,
+  ): Promise<Record<string, CommentSummary>> {
+    return commentsRepo.summaries(scope, from, to);
   },
 };
 

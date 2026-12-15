@@ -1,7 +1,7 @@
 "use client";
 
 import { useOptimistic, useTransition } from "react";
-import { Check, Flame } from "lucide-react";
+import { Check, Flame, MessageCircle } from "lucide-react";
 import { setWorkoutDone } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
 import { isAssigned } from "@/lib/calendar/assigned";
@@ -34,10 +34,16 @@ export function WorkoutCard({ workout, onEdit }: Props) {
   const painLabel = pain
     ? `Pain reported${workout.painLocation ? `: ${workout.painLocation}` : ""}`
     : null;
+  // Workout comments: count, and a dot while someone else's is unread.
+  const comments = calendar.comments[workout.id];
+  const commentsLabel = comments
+    ? `${comments.commentCount} comment${comments.commentCount === 1 ? "" : "s"}${comments.unread ? ", unread" : ""}`
+    : null;
   const feedbackLabel = [
     effort !== null && `effort ${effort}`,
     pain && "pain",
     from && `from ${from}`,
+    commentsLabel,
   ]
     .filter(Boolean)
     .join(", ");
@@ -72,6 +78,8 @@ export function WorkoutCard({ workout, onEdit }: Props) {
       className={cn(
         "group/card relative cursor-pointer hover:brightness-95",
         "flex min-w-0 items-center gap-1 rounded-md px-0.5 py-0.5 text-[0.65rem] leading-tight font-medium transition-opacity sm:px-1 sm:text-xs",
+        // Badges that don't fit (the comment badge first) go to a second line.
+        "flex-wrap gap-y-0.5",
         meta.cardClass,
         done && "opacity-55",
       )}
@@ -148,7 +156,8 @@ export function WorkoutCard({ workout, onEdit }: Props) {
         onKeyDown={(e) => e.stopPropagation()}
         className={cn(
           "focus-visible:ring-ring/60 min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2",
-          "sr-only sm:not-sr-only sm:truncate",
+          // Keep the name readable however many badges the card has.
+          "sr-only sm:not-sr-only sm:min-w-8 sm:truncate",
           done && "line-through",
         )}
       >
@@ -176,6 +185,27 @@ export function WorkoutCard({ workout, onEdit }: Props) {
         >
           <Flame className="hidden size-2.5 sm:block" aria-hidden />
           {effort}
+        </span>
+      )}
+      {comments && commentsLabel && (
+        <span
+          data-slot="comment-badge"
+          data-unread={comments.unread || undefined}
+          role="img"
+          aria-label={commentsLabel}
+          title={commentsLabel}
+          // Last, so it's the one that wraps when the row is full.
+          className="bg-foreground/10 relative order-last inline-flex h-3.5 shrink-0 items-center gap-px rounded-sm px-0.5 text-[0.6rem] leading-none font-semibold tabular-nums sm:h-4 sm:px-1"
+        >
+          <MessageCircle className="size-2.5" aria-hidden />
+          {comments.commentCount}
+          {comments.unread && (
+            <span
+              data-slot="unread-dot"
+              aria-hidden
+              className="bg-brand ring-background absolute -top-0.5 -right-0.5 size-1.5 rounded-full ring-1 sm:-top-1 sm:-right-1 sm:size-2"
+            />
+          )}
         </span>
       )}
       {painLabel && (

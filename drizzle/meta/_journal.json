@@ -78,6 +78,13 @@
       "when": 1797340747683,
       "tag": "0010_calendar_feeds",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797345494386,
+      "tag": "0011_workout_comments",
+      "breakpoints": true
     }
   ]
 }

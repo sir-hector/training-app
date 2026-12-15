@@ -4,14 +4,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
 import type { DailyCheckin, Workout } from "@/db/schema";
-import { calendarWorkouts, resolveCalendar, type CalendarScope } from "@/lib/calendar";
+import { calendarComments, calendarWorkouts, type WorkoutComment } from "@/lib/calendar";
 import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
 import { checkinsRepo } from "@/lib/checkins-repo";
+import { parseCommentBody } from "@/lib/comments/body";
 import { getToday } from "@/lib/today/server";
 import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedback";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
 import { workoutsRepo } from "@/lib/workouts-repo";
+import { resolveTarget } from "./resolve-target";
 import { revalidateCalendar } from "./revalidate-calendar";
 
 const createWorkoutSchema = z.object({
@@ -23,26 +25,6 @@ const createWorkoutSchema = z.object({
 const updateWorkoutSchema = createWorkoutSchema.extend({
   workoutId: z.uuid(),
 });
-
-/** User ids are text (uuids and the e2e ids); bound the length, nothing else. */
-const ownerIdSchema = z.string().min(1).max(255);
-
-/**
- * The calendar a workout action targets: the viewer's own unless the form
- * (or argument) names another owner, in which case the viewer must be that
- * owner's trainer. Null means "not found", never "forbidden" (ADR 0001).
- */
-async function resolveTarget(
-  viewerId: string,
-  owner: FormDataEntryValue | string | null | undefined,
-): Promise<CalendarScope | null> {
-  if (owner === null || owner === undefined || owner === "") {
-    return { viewerId, ownerId: viewerId, access: "owner" };
-  }
-  const parsed = ownerIdSchema.safeParse(owner);
-  if (!parsed.success) return null;
-  return resolveCalendar(viewerId, parsed.data);
-}
 
 export type CreateWorkoutState =
   { status: "idle" } | WorkoutFormError | { status: "success"; workoutId: string };
@@ -344,4 +326,54 @@ export async function saveWorkoutFeedback(
   revalidatePath("/app");
   revalidatePath("/app/stats");
   return { status: "success", workout: updated };
+}
+
+// ---------------------------------------------------------------------------
+// Workout comments
+// ---------------------------------------------------------------------------
+
+export type PostCommentResult =
+  { ok: true; comment: WorkoutComment } | { ok: false; message: string };
+
+/** Post a comment as the signed-in user on a workout of a calendar they can see. */
+export async function postWorkoutComment(
+  workoutId: string,
+  ownerId: string | undefined,
+  body: string,
+): Promise<PostCommentResult> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, message: "You must be signed in." };
+  const id = z.uuid().safeParse(workoutId);
+  if (!id.success) return { ok: false, message: "Invalid request." };
+  const parsed = parseCommentBody(body);
+  if (!parsed.ok) return { ok: false, message: parsed.message };
+
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Workout not found." };
+  const comment = await calendarComments.post(scope, id.data, parsed.body);
+  if (!comment) return { ok: false, message: "Workout not found." };
+  revalidateCalendar(scope);
+  return { ok: true, comment };
+}
+
+export type DeleteCommentResult = { ok: true } | { ok: false; message: string };
+
+/** Delete one of the signed-in user's own comments; anyone else's is "not found". */
+export async function deleteWorkoutComment(
+  commentId: string,
+  ownerId: string | undefined,
+): Promise<DeleteCommentResult> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, message: "You must be signed in." };
+  const id = z.uuid().safeParse(commentId);
+  if (!id.success) return { ok: false, message: "Invalid request." };
+
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Comment not found." };
+  // `author_id = viewer` is in the delete's WHERE clause.
+  if (!(await calendarComments.delete(scope, id.data))) {
+    return { ok: false, message: "Comment not found." };
+  }
+  revalidateCalendar(scope);
+  return { ok: true };
 }
