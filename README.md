@@ -32,6 +32,7 @@ A private, calendar-based training planner. Plan workouts on a month grid, tick 
 - **Tick off exercises** in gym/strength workouts: the edit dialog lists each exercise with a compact set summary (`3 × 5 @ 80 kg`) and a checkbox that saves at once. Ticking the last exercise marks the workout done; unticking one reopens it (marking the whole workout done or not done leaves the ticks alone). Cards show progress such as `2/3 ex · 9 sets`. Ticks belong to calendar workouts only: plan templates never carry them and applied plans start unticked
 - **Edit and delete**, including moving a workout to another date; delete asks for confirmation
 - **Stats** (`/app/stats`): this week's done / planned, the last 4 weeks' completion rate, your current weekly streak, a 12-week planned-vs-done chart (inline SVG with a table view) and a breakdown by workout type. Workouts from today on never count as missed
+- **Calendar subscription** (Settings): a private iCal URL (`/api/calendar/<token>`) for Google Calendar, Apple Calendar or Outlook, with your workouts from 90 days back to a year ahead as all-day events, assigned workouts included. The URL is shown once (the database keeps only its SHA-256), can be reset (the old URL 404s at once) or turned off, and never carries workout feedback or check-ins
 - **Optimistic UI**: changes appear instantly and reconcile with the server
 - **Google sign-in** with database sessions; every query is scoped to the signed-in user
 
@@ -59,6 +60,7 @@ See [`PRD.md`](./PRD.md) for the full design record and the reasoning behind eac
 - **`src/lib/plan-dates`**: pure date math for plans: Monday validation and snapping, `start + weekIndex × 7 + dayOfWeek`, and the covered range. UTC arithmetic, fully unit-tested.
 - **`src/lib/workout-form`**: pure server-side parsing of a workout form (type, notes, structure JSON), shared by the calendar and plan-day actions.
 - **`src/lib/plans-repo`**: the only module that touches `plans` and `plan_days`. Same rule as `workouts-repo`: **every method takes `userId` first**; plan days are scoped through their plan, and someone else's plan behaves as missing. `applyToCalendar` writes all workouts in a single multi-row `INSERT`, so it's all or nothing (the `neon-http` driver has no interactive transactions; shrinking a plan uses `db.batch`, which runs in one transaction).
+- **`src/lib/ical`**: a small, dependency-free RFC 5545 writer (escaping, 75-octet folding on UTF-8 boundaries, all-day events) and the workout-to-event mapping. Pure, fully unit-tested. **`src/lib/calendar-feed`** stores feed tokens (hashed) and builds a user's feed; `src/app/api/calendar/[token]/route.ts` serves it without a session.
 - **`src/lib/workouts-repo`**: the only module that touches the `workouts` table. **Every method takes `userId` first**, so no code path can read or change another user's data. Integration tests guard this.
 - **`src/app/app/actions.ts`** and **`src/app/app/plans/actions.ts`**: server actions. Each resolves `auth()` first, validates with Zod, then calls the repo.
 - **`src/components/calendar`**: `MonthGrid`, `DayCell`, `WorkoutCard`, `WorkoutDialog`. Display and interaction only.
