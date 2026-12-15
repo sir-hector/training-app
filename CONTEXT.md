@@ -70,6 +70,10 @@ _Avoid_: RPE (in the UI), intensity, difficulty
 Effort multiplied by actual duration in minutes; summed per week to compare training volume across different kinds of workouts.
 _Avoid_: Volume, stress, TSS
 
+**Workout comment**:
+A short message on one workout, in a thread between the workout's owner and their trainer; both read and post, each deletes only their own, nobody edits. A comment by someone else that the reader hasn't opened yet is unread (a dot on the card). After the coaching relationship ends the trainer loses access, but their comments stay.
+_Avoid_: Message, chat, note (that's the workout's own notes)
+
 **Daily check-in**:
 A user's once-a-day report on their body: weight, sleep, energy, and soreness. Independent of whether they trained.
 _Avoid_: Wellness log, journal, diary
