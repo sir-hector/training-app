@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { AppNav } from "@/components/app-nav";
+import { CalendarFeedCard } from "@/components/calendar-feed/calendar-feed-card";
 import { InviteLink } from "@/components/coaching/invite-link";
 import { EndCoachingButton } from "@/components/coaching/end-coaching-button";
 import { PendingRequest } from "@/components/coaching/pending-request";
@@ -9,6 +10,7 @@ import { PersonRow } from "@/components/coaching/person-row";
 import { RequestTrainerForm } from "@/components/coaching/request-trainer-form";
 import { ShareWeightSwitch } from "@/components/coaching/share-weight-switch";
 import { Separator } from "@/components/ui/separator";
+import { calendarFeedsRepo } from "@/lib/calendar-feed";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
 import { getUserTimeZone } from "@/lib/today/server";
@@ -23,11 +25,12 @@ export default async function SettingsPage() {
   if (!session) redirect("/?callbackUrl=/app/settings");
   const userId = session.user.id;
 
-  const [trainer, pendingRequest, history, timeZone] = await Promise.all([
+  const [trainer, pendingRequest, history, timeZone, calendarFeed] = await Promise.all([
     coaching.activeTrainerOf(userId),
     coaching.pendingRequestOf(userId),
     coaching.history(userId),
     getUserTimeZone(),
+    calendarFeedsRepo.status(userId),
   ]);
   const pastTrainers = history.filter((r) => r.student.id === userId);
 
@@ -110,6 +113,15 @@ export default async function SettingsPage() {
             their calendar and plan workouts for them.
           </p>
           <InviteLink timeZone={timeZone} />
+        </div>
+      </section>
+
+      <section aria-labelledby="calendar-feed-heading" className="flex flex-col gap-3">
+        <h2 id="calendar-feed-heading" className="text-lg font-semibold">
+          Calendar subscription
+        </h2>
+        <div className="bg-card rounded-xl border p-3 sm:p-4">
+          <CalendarFeedCard active={calendarFeed !== null} />
         </div>
       </section>
     </main>
