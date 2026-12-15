@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
+import { appOrigin } from "@/lib/app-origin";
+import { calendarFeedsRepo } from "@/lib/calendar-feed";
 import { coaching } from "@/lib/coaching";
 import { requestErrorMessage } from "@/lib/coaching/messages";
 
@@ -15,17 +17,6 @@ async function currentUserId(): Promise<string | null> {
 
 export type InviteLinkResult =
   { ok: true; url: string; expiresAt: string } | { ok: false; message: string };
-
-/**
- * The public origin invite links are built on. Only ever `AUTH_URL`: the
- * request's Host header is attacker-controlled, and a link built from it
- * would send students to a look-alike site.
- */
-function appOrigin(): string {
-  const url = process.env.AUTH_URL;
-  if (!url) throw new Error("AUTH_URL is not set; it is needed to build invite links.");
-  return new URL(url).origin;
-}
 
 /** A new single-use invite link for the signed-in user, as a trainer. */
 export async function createInviteLink(): Promise<InviteLinkResult> {
@@ -119,5 +110,46 @@ export async function setShareWeight(
 
   // Settings, and the trainer's view of this student's stats.
   revalidatePath("/app", "layout");
+  return { ok: true };
+}
+
+export type CalendarFeedResult = { ok: true; url: string } | { ok: false; message: string };
+
+/** The feed URL for a token. Shown to the user once; the database only keeps its hash. */
+function feedUrl(token: string): string {
+  return `${appOrigin()}/api/calendar/${token}`;
+}
+
+/** Turn on the signed-in user's calendar feed and return its URL, once. */
+export async function createCalendarFeed(): Promise<CalendarFeedResult> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const token = await calendarFeedsRepo.create(userId);
+  if (!token) return { ok: false, message: "You already have a calendar link. Reset it instead." };
+
+  revalidatePath("/app/settings");
+  return { ok: true, url: feedUrl(token) };
+}
+
+/** Replace the signed-in user's feed URL; the old one stops working at once. */
+export async function resetCalendarFeed(): Promise<CalendarFeedResult> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const token = await calendarFeedsRepo.reset(userId);
+  if (!token) return { ok: false, message: "Your calendar link is already off." };
+
+  revalidatePath("/app/settings");
+  return { ok: true, url: feedUrl(token) };
+}
+
+/** Turn the signed-in user's calendar feed off; its URL stops working at once. */
+export async function turnOffCalendarFeed(): Promise<ActionResult> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  await calendarFeedsRepo.remove(userId);
+  revalidatePath("/app/settings");
   return { ok: true };
 }
