@@ -262,7 +262,10 @@ export const strava = {
     try {
       await stravaClient.deauthorize(await accessTokenFor(conn));
     } catch (error) {
-      console.warn("Strava deauthorize failed; deleting the connection anyway", error);
+      console.warn(
+        "Strava deauthorize failed; deleting the connection anyway:",
+        error instanceof Error ? error.message : error,
+      );
     }
     await strava.removeAll(userId);
     return true;
