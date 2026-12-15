@@ -18,6 +18,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
+import { COMMENT_BODY_MAX_LENGTH } from "@/lib/comments/body";
 import { PLAN_MAX_WEEKS } from "@/lib/plan-dates";
 import { FEEDBACK_LIMITS } from "@/lib/workout-feedback";
 import type { WorkoutStructure } from "@/lib/workout-structure";
@@ -376,3 +377,56 @@ export const calendarFeeds = pgTable("calendar_feeds", {
 });
 
 export type CalendarFeed = typeof calendarFeeds.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Workout comments: a short thread on one workout between its owner and
+// their trainer (see CONTEXT.md). Access goes through `lib/calendar`.
+// ---------------------------------------------------------------------------
+
+export const workoutComments = pgTable(
+  "workout_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workoutId: uuid("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    /** Null once the author's account is deleted: the comment stays, as "Former user". */
+    authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The thread, oldest first, and the month's per-workout counts.
+    index("workout_comments_workout_id_created_at_idx").on(t.workoutId, t.createdAt),
+    index("workout_comments_author_id_idx").on(t.authorId),
+    check(
+      "workout_comments_body_length",
+      sql`char_length(${t.body}) between 1 and ${sql.raw(String(COMMENT_BODY_MAX_LENGTH))}`,
+    ),
+  ],
+);
+
+/**
+ * When a user last opened a workout's comments, for the unread dot: a
+ * comment by someone else newer than this is unread.
+ */
+export const workoutCommentReads = pgTable(
+  "workout_comment_reads",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workoutId: uuid("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    lastReadAt: timestamp("last_read_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workoutId] }),
+    index("workout_comment_reads_workout_id_idx").on(t.workoutId),
+  ],
+);
+
+export type WorkoutCommentRow = typeof workoutComments.$inferSelect;
