@@ -184,6 +184,14 @@ test("each side deletes only their own comment; after the relationship ends the 
   // The relationship ends: the trainer loses the page, the comment stays with their name.
   await clearTestCoaching();
   expect((await page.goto(STUDENT_PATH))?.status()).toBe(404);
+  // The thread route says "not found" too, whichever calendar the request names.
+  const [{ id }] = await neon(process.env.DATABASE_URL!)`select id from workouts
+    where user_id = ${E2E_USER2_ID} and date = ${DAY}`;
+  const threadUrl = `/app/api/workouts/${id}/comments`;
+  expect((await page.request.post(threadUrl, { data: { owner: E2E_USER2_ID } })).status()).toBe(
+    404,
+  );
+  expect((await page.request.post(threadUrl, { data: {} })).status()).toBe(404);
 
   const { context, page: student } = await studentPage(browser, baseURL!, page.viewportSize());
   await student.goto(`/app?month=${MONTH}`);
