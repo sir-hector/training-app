@@ -90,6 +90,12 @@ _Avoid_: Alert, notification
 A student's choice, per coaching relationship and off by default, to let their trainer see their body weight. Sleep, energy and soreness are always visible to the trainer; weight never leaves the database for them until the student turns sharing on in Settings.
 _Avoid_: Weight permission, privacy setting
 
+### Integrations
+
+**Strava activity**:
+An activity imported from Strava; visible only to the user who connected, never to their trainer.
+_Avoid_: Workout (that is planned in this app), Garmin activity (Garmin reaches the app through Strava)
+
 ## Example dialogue
 
 > **Dev:** When Ola picks Marek as her trainer, does Marek get a new kind of account?
