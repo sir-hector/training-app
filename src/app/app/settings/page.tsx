@@ -9,29 +9,39 @@ import { PendingRequest } from "@/components/coaching/pending-request";
 import { PersonRow } from "@/components/coaching/person-row";
 import { RequestTrainerForm } from "@/components/coaching/request-trainer-form";
 import { ShareWeightSwitch } from "@/components/coaching/share-weight-switch";
+import { StravaCard } from "@/components/strava/strava-card";
 import { Separator } from "@/components/ui/separator";
 import { calendarFeedsRepo } from "@/lib/calendar-feed";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
+import { isStravaEnabled, strava } from "@/lib/strava";
 import { getUserTimeZone } from "@/lib/today/server";
 
 export const metadata: Metadata = {
   title: "Settings · Training App",
 };
 
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ strava?: string }>;
+}) {
   // The proxy already redirects anonymous visitors; this is the real check.
-  const session = await auth();
+  const [session, params] = await Promise.all([auth(), searchParams]);
   if (!session) redirect("/?callbackUrl=/app/settings");
   const userId = session.user.id;
 
-  const [trainer, pendingRequest, history, timeZone, calendarFeed] = await Promise.all([
-    coaching.activeTrainerOf(userId),
-    coaching.pendingRequestOf(userId),
-    coaching.history(userId),
-    getUserTimeZone(),
-    calendarFeedsRepo.status(userId),
-  ]);
+  // Strava stays hidden until its app credentials are configured.
+  const stravaEnabled = isStravaEnabled();
+  const [trainer, pendingRequest, history, timeZone, calendarFeed, stravaStatus] =
+    await Promise.all([
+      coaching.activeTrainerOf(userId),
+      coaching.pendingRequestOf(userId),
+      coaching.history(userId),
+      getUserTimeZone(),
+      calendarFeedsRepo.status(userId),
+      stravaEnabled ? strava.status(userId) : null,
+    ]);
   const pastTrainers = history.filter((r) => r.student.id === userId);
 
   return (
@@ -124,6 +134,8 @@ export default async function SettingsPage() {
           <CalendarFeedCard active={calendarFeed !== null} />
         </div>
       </section>
+
+      {stravaEnabled && <StravaCard status={stravaStatus} outcome={params.strava} />}
     </main>
   );
 }
