@@ -1,8 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
+import { STRAVA_BASE_URL, STRAVA_E2E_ENV, STRAVA_PORT } from "./e2e/strava-server";
 
 const PORT = Number(process.env.E2E_PORT ?? 3000);
 const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
 const isCI = !!process.env.CI;
+
+/** `npm run start` in CI (the built bundle), `npm run dev` locally. */
+const serve = (port: number) =>
+  isCI ? `npm run start -- -p ${port}` : `npm run dev -- -p ${port}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -27,12 +32,28 @@ export default defineConfig({
   // CI builds and serves the production bundle. Locally, reuse `npm run dev`.
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : {
-        // Pass the port explicitly so parallel checkouts (git worktrees) can
-        // each run their own server via E2E_PORT without reusing another's.
-        command: isCI ? `npm run start -- -p ${PORT}` : `npm run dev -- -p ${PORT}`,
-        url: baseURL,
-        reuseExistingServer: !isCI,
-        timeout: 120_000,
-      },
+    : [
+        {
+          // Pass the port explicitly so parallel checkouts (git worktrees) can
+          // each run their own server via E2E_PORT without reusing another's.
+          command: serve(PORT),
+          url: baseURL,
+          reuseExistingServer: !isCI,
+          timeout: 120_000,
+          // Empty wins over .env.local, so Strava stays off here.
+          env: { STRAVA_CLIENT_ID: "" },
+        },
+        {
+          command: serve(STRAVA_PORT),
+          // Strava turned on, for e2e/strava.spec.ts.
+          url: STRAVA_BASE_URL,
+          reuseExistingServer: !isCI,
+          timeout: 120_000,
+          env: {
+            ...STRAVA_E2E_ENV,
+            // Two `next dev` servers can't share a build directory.
+            ...(isCI ? {} : { NEXT_DIST_DIR: ".next-e2e-strava" }),
+          },
+        },
+      ],
 });

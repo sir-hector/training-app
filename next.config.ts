@@ -3,6 +3,9 @@ import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Only the e2e suite sets this, to run a second `next dev` beside the first
+  // (see playwright.config.ts); a dev server locks its build directory.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
 };
 
 export default withSentryConfig(nextConfig, {

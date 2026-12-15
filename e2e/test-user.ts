@@ -125,3 +125,10 @@ export async function seedTestWorkout(input: {
     returning id`;
   return row.id as string;
 }
+
+/** Start each Strava test with no Strava connection or activities for either e2e user. */
+export async function clearTestStrava(): Promise<void> {
+  const db = sql();
+  await db`delete from strava_activities where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+  await db`delete from strava_connections where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}
