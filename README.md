@@ -35,6 +35,7 @@ A private, calendar-based training planner. Plan workouts on a month grid, tick 
 - **Calendar subscription** (Settings): a private iCal URL (`/api/calendar/<token>`) for Google Calendar, Apple Calendar or Outlook, with your workouts from 90 days back to a year ahead as all-day events, assigned workouts included. The URL is shown once (the database keeps only its SHA-256), can be reset (the old URL 404s at once) or turned off, and never carries workout feedback or check-ins
 - **Optimistic UI**: changes appear instantly and reconcile with the server
 - **Google sign-in** with database sessions; every query is scoped to the signed-in user
+- **Strava** (optional, see [Strava](#strava)): connect in Settings to import your last 30 days of activities and keep them in sync. Visible only to you, never to your trainer
 
 See [`PRD.md`](./PRD.md) for the full design record and the reasoning behind each choice.
 
@@ -180,6 +181,64 @@ flyctl deploy --remote-only \
 ```
 
 After that, `git push origin main` triggers deploys via GitHub Actions.
+
+## Strava
+
+Users can connect their Strava account in **Settings** to keep a private copy of their recent
+activities (Garmin and other devices reach the app by syncing to Strava first). Strava's API
+agreement allows showing a user's Strava data **only to that user**, so nothing a trainer sees
+reads the Strava tables, and everything stored is deleted when the user disconnects or removes the
+app on Strava. The code is in `src/lib/strava` (owner-only by construction) and the routes in
+`src/app/api/strava/`.
+
+The Strava card stays hidden, and the Strava routes refuse every request, until `STRAVA_CLIENT_ID`
+(and, for the webhook check, `STRAVA_WEBHOOK_VERIFY_TOKEN`) is set, so the app runs fine without
+any of this.
+
+| Variable                      | What it is                                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `STRAVA_CLIENT_ID`            | Client ID of the Strava API app (strava.com/settings/api). Turns the integration on.         |
+| `STRAVA_CLIENT_SECRET`        | Client Secret of that app.                                                                   |
+| `STRAVA_TOKEN_KEY`            | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts stored tokens (AES-256-GCM).   |
+| `STRAVA_WEBHOOK_VERIFY_TOKEN` | Any random string (`openssl rand -hex 16`). Strava echoes it when the webhook is subscribed. |
+| `STRAVA_API_BASE`             | Optional, default `https://www.strava.com`. Tests point it at a stub.                        |
+
+The OAuth state is signed with `AUTH_SECRET`; the callback URL is `${AUTH_URL}/api/strava/callback`,
+so the Strava app's **Authorization Callback Domain** must be the production host
+(`training-app-hector.fly.dev`; `localhost` also works for local testing).
+
+```bash
+flyctl secrets set -a training-app-hector \
+  STRAVA_CLIENT_ID=<client id> \
+  STRAVA_CLIENT_SECRET=<client secret> \
+  STRAVA_TOKEN_KEY="$(openssl rand -base64 32)" \
+  STRAVA_WEBHOOK_VERIFY_TOKEN="$(openssl rand -hex 16)"
+```
+
+Once the app is deployed with those set, create the webhook subscription (one per Strava app,
+once). Strava immediately calls `GET /api/strava/webhook` to check the verify token, so the
+deployed app must already have the same `STRAVA_WEBHOOK_VERIFY_TOKEN`:
+
+```bash
+curl -X POST https://www.strava.com/api/v3/push_subscriptions \
+  -F client_id=$STRAVA_CLIENT_ID \
+  -F client_secret=$STRAVA_CLIENT_SECRET \
+  -F callback_url=https://training-app-hector.fly.dev/api/strava/webhook \
+  -F verify_token=$STRAVA_WEBHOOK_VERIFY_TOKEN
+
+# Check it (or find its id to delete it with DELETE .../push_subscriptions/<id>):
+curl -G https://www.strava.com/api/v3/push_subscriptions \
+  -d client_id=$STRAVA_CLIENT_ID -d client_secret=$STRAVA_CLIENT_SECRET
+```
+
+Webhook events are acted on only after re-reading Strava with the athlete's own token (Strava
+doesn't sign events): a created or updated activity is fetched and stored, one Strava no longer has
+is deleted, and an `athlete` event with `authorized: "false"` deletes the connection and its
+activities once Strava rejects the stored token. "Sync now" re-imports the last 30 days.
+
+Tests never reach Strava: integration tests stub `fetch` with an in-memory Strava
+(`src/lib/strava/fake-strava.ts`), and the e2e suite starts a second server with fake `STRAVA_*`
+values (see `e2e/strava-server.ts`) and seeds a connection straight into the database.
 
 ## Project layout
 
