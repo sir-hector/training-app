@@ -105,3 +105,23 @@ export async function clearTestPlans(): Promise<void> {
 export async function clearTestCheckins(): Promise<void> {
   await sql()`delete from daily_checkins where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
 }
+
+/** Start each calendar feed test with the feed off for the e2e user. */
+export async function clearTestCalendarFeed(): Promise<void> {
+  await sql()`delete from calendar_feeds where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}
+
+/** Put a workout straight on the e2e user's calendar; returns its id. */
+export async function seedTestWorkout(input: {
+  date: string;
+  type: string;
+  notes?: string;
+  userId?: string;
+  createdBy?: string;
+}): Promise<string> {
+  const userId = input.userId ?? E2E_USER_ID;
+  const [row] = await sql()`insert into workouts (user_id, created_by, date, type, notes)
+    values (${userId}, ${input.createdBy ?? userId}, ${input.date}, ${input.type}, ${input.notes ?? null})
+    returning id`;
+  return row.id as string;
+}
