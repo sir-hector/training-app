@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next-e2e-strava/types/**/*.ts",
+    ".next-e2e-strava/dev/types/**/*.ts",
+    "**/*.mts"
+  ]
+}
