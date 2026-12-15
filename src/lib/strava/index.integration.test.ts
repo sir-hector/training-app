@@ -146,6 +146,18 @@ describe("connect", () => {
     expect(fake.calls.filter((c) => c.endsWith("/athlete/activities"))).toHaveLength(2);
   });
 
+  it("stays connected when the first import fails", async () => {
+    fake.listFails = true;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await connect(userA)).toEqual({ imported: null });
+    error.mockRestore();
+    expect((await strava.status(userA))?.activityCount).toBe(0);
+
+    fake.listFails = false;
+    fake.addActivity(nextActivityId(), 1);
+    expect(await strava.sync(userA)).toEqual({ imported: 1 });
+  });
+
   it("rejects a code Strava doesn't recognise, storing nothing", async () => {
     await expect(strava.connect(userA, "forged", "activity:read_all")).rejects.toThrow();
     expect(await storedConnection(userA)).toBeNull();

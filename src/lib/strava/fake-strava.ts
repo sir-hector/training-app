@@ -28,6 +28,8 @@ export class FakeStrava {
   codes = new Set<string>(["good-code"]);
   /** Every request, as "METHOD /path". */
   calls: string[] = [];
+  /** Make the activity list fail, as if Strava were rate-limiting. */
+  listFails = false;
   /** Make `/oauth/deauthorize` fail, as if Strava were down. */
   deauthorizeFails = false;
   /** How long issued access tokens live. */
@@ -122,6 +124,7 @@ export class FakeStrava {
     if (url.pathname === "/api/v3/athlete") return json(this.athlete);
 
     if (url.pathname === "/api/v3/athlete/activities") {
+      if (this.listFails) return json({ message: "Rate Limit Exceeded" }, 429);
       const after = Number(url.searchParams.get("after") ?? 0);
       const page = Number(url.searchParams.get("page") ?? 1);
       const perPage = Number(url.searchParams.get("per_page") ?? 30);

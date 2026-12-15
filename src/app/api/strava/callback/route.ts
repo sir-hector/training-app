@@ -30,11 +30,12 @@ export async function GET(request: NextRequest) {
   if (!code) return NextResponse.redirect(settingsUrl(request, "failed"));
   if (!grantsActivityRead(scope)) return NextResponse.redirect(settingsUrl(request, "scope"));
 
+  let imported: number | null;
   try {
-    await strava.connect(userId, code, scope);
+    ({ imported } = await strava.connect(userId, code, scope));
   } catch (error) {
     console.error("Strava connect failed", error);
     return NextResponse.redirect(settingsUrl(request, "failed"));
   }
-  return NextResponse.redirect(settingsUrl(request, "connected"));
+  return NextResponse.redirect(settingsUrl(request, imported === null ? "partial" : "connected"));
 }

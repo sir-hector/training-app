@@ -4,6 +4,10 @@ import { StravaConnectedActions } from "./strava-connected-actions";
 /** What `/api/strava/callback` reports back through `?strava=`. */
 const OUTCOMES: Record<string, { text: string; error: boolean }> = {
   connected: { text: "Strava connected.", error: false },
+  partial: {
+    text: "Strava connected, but the import didn't finish. Try Sync now.",
+    error: true,
+  },
   denied: { text: "You didn't allow access on Strava, so nothing was connected.", error: true },
   scope: {
     text: "Strava needs permission to read your activities. Connect again and keep that box ticked.",

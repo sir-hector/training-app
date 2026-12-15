@@ -171,7 +171,8 @@ export const strava = {
 
   /**
    * Finish the OAuth flow for `userId`: trade the code for tokens, store
-   * them encrypted, and import the last `SYNC_DAYS` days. A Strava account
+   * them encrypted, and import the last `SYNC_DAYS` days (`imported` is null
+   * when that import failed; the connection stays). A Strava account
    * links to one user: if it was linked to someone else, their connection
    * and activities are removed (the athlete just proved it is theirs). If
    * this user switches Strava accounts, the old account's activities go.
@@ -181,7 +182,7 @@ export const strava = {
     code: string,
     scope: string,
     now: Date = new Date(),
-  ): Promise<{ imported: number }> {
+  ): Promise<{ imported: number | null }> {
     const exchange = await stravaClient.exchangeCode(code);
     const athleteId = exchange.athlete.id;
     const values = {
@@ -235,8 +236,13 @@ export const strava = {
         }),
     ]);
 
-    const imported = await importRecent(userId, exchange.accessToken, SYNC_DAYS, now);
-    return { imported };
+    // Connected either way; a failed import is retried by "Sync now".
+    try {
+      return { imported: await importRecent(userId, exchange.accessToken, SYNC_DAYS, now) };
+    } catch (error) {
+      console.error("Strava import after connect failed", error);
+      return { imported: null };
+    }
   },
 
   /** "Sync now": re-import the last `days` days. Null when the user isn't connected. */
