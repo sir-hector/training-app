@@ -4,13 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
 import type { DailyCheckin, Workout } from "@/db/schema";
-import {
-  calendarComments,
-  calendarWorkouts,
-  resolveCalendar,
-  type CalendarScope,
-  type WorkoutComment,
-} from "@/lib/calendar";
+import { calendarComments, calendarWorkouts, type WorkoutComment } from "@/lib/calendar";
 import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { parseCommentBody } from "@/lib/comments/body";
@@ -19,6 +13,7 @@ import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedb
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
 import { workoutsRepo } from "@/lib/workouts-repo";
+import { resolveTarget } from "./resolve-target";
 import { revalidateCalendar } from "./revalidate-calendar";
 
 const createWorkoutSchema = z.object({
@@ -30,26 +25,6 @@ const createWorkoutSchema = z.object({
 const updateWorkoutSchema = createWorkoutSchema.extend({
   workoutId: z.uuid(),
 });
-
-/** User ids are text (uuids and the e2e ids); bound the length, nothing else. */
-const ownerIdSchema = z.string().min(1).max(255);
-
-/**
- * The calendar a workout action targets: the viewer's own unless the form
- * (or argument) names another owner, in which case the viewer must be that
- * owner's trainer. Null means "not found", never "forbidden" (ADR 0001).
- */
-async function resolveTarget(
-  viewerId: string,
-  owner: FormDataEntryValue | string | null | undefined,
-): Promise<CalendarScope | null> {
-  if (owner === null || owner === undefined || owner === "") {
-    return { viewerId, ownerId: viewerId, access: "owner" };
-  }
-  const parsed = ownerIdSchema.safeParse(owner);
-  if (!parsed.success) return null;
-  return resolveCalendar(viewerId, parsed.data);
-}
 
 export type CreateWorkoutState =
   { status: "idle" } | WorkoutFormError | { status: "success"; workoutId: string };
@@ -356,33 +331,6 @@ export async function saveWorkoutFeedback(
 // ---------------------------------------------------------------------------
 // Workout comments
 // ---------------------------------------------------------------------------
-
-export type CommentsResult =
-  { ok: true; comments: WorkoutComment[] } | { ok: false; message: string };
-
-/**
- * The thread of a workout on the viewer's own calendar or, with `ownerId`, a
- * student's, and mark it read. `hadUnread` is the card's unread flag: only
- * then is the calendar refreshed to clear the dot.
- */
-export async function openWorkoutComments(
-  workoutId: string,
-  ownerId: string | undefined,
-  hadUnread: boolean,
-): Promise<CommentsResult> {
-  const session = await auth();
-  if (!session?.user?.id) return { ok: false, message: "You must be signed in." };
-  const id = z.uuid().safeParse(workoutId);
-  if (!id.success) return { ok: false, message: "Invalid request." };
-
-  const scope = await resolveTarget(session.user.id, ownerId);
-  if (!scope) return { ok: false, message: "Workout not found." };
-  const comments = await calendarComments.list(scope, id.data);
-  if (!comments) return { ok: false, message: "Workout not found." };
-  await calendarComments.markRead(scope, id.data);
-  if (hadUnread === true) revalidateCalendar(scope);
-  return { ok: true, comments };
-}
 
 export type PostCommentResult =
   { ok: true; comment: WorkoutComment } | { ok: false; message: string };

@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition, type KeyboardEvent } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { Send, Trash2 } from "lucide-react";
-import { deleteWorkoutComment, openWorkoutComments, postWorkoutComment } from "@/app/app/actions";
+import { useRouter } from "next/navigation";
+import { deleteWorkoutComment, postWorkoutComment } from "@/app/app/actions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { COMMENT_BODY_MAX_LENGTH } from "@/lib/comments/body";
@@ -17,10 +18,27 @@ function relativeTime(date: Date): string {
   return formatDistanceToNowStrict(date, { addSuffix: true });
 }
 
+/** As the dialog holds it: `createdAt` arrives as a string from the route, a Date from an action. */
+type ThreadComment = Omit<WorkoutComment, "createdAt"> & { createdAt: string | Date };
+
 type Thread =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; comments: WorkoutComment[] };
+  | { status: "ready"; comments: ThreadComment[] };
+
+/** Load the thread and mark it read (`POST /app/api/workouts/{id}/comments`). */
+async function openThread(workoutId: string, owner: string | undefined): Promise<Thread> {
+  const res = await fetch(`/app/api/workouts/${encodeURIComponent(workoutId)}/comments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(owner ? { owner } : {}),
+  });
+  const data: { comments?: ThreadComment[]; error?: string } = await res.json().catch(() => ({}));
+  if (!res.ok || !data.comments) {
+    return { status: "error", message: data.error ?? "Couldn't load comments." };
+  }
+  return { status: "ready", comments: data.comments };
+}
 
 /**
  * "Comments": the thread between the calendar's owner and their trainer on
@@ -40,24 +58,24 @@ export function WorkoutCommentsSection({ workoutId }: { workoutId: string }) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [, startDelete] = useTransition();
 
+  const router = useRouter();
+
+  // A fetch, not a Server Action: those run one at a time, and this would
+  // hold up anything the user does in the dialog while it loads.
   useEffect(() => {
     let cancelled = false;
-    openWorkoutComments(workoutId, calendar.ownerId, hadUnread)
-      .then((result) => {
+    openThread(workoutId, calendar.ownerId)
+      .catch((): Thread => ({ status: "error", message: "Couldn't load comments." }))
+      .then((next) => {
         if (cancelled) return;
-        setThread(
-          result.ok
-            ? { status: "ready", comments: result.comments }
-            : { status: "error", message: result.message },
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setThread({ status: "error", message: "Couldn't load comments." });
+        setThread(next);
+        // Now read: refresh the calendar so the card's dot goes.
+        if (next.status === "ready" && hadUnread) router.refresh();
       });
     return () => {
       cancelled = true;
     };
-  }, [workoutId, calendar.ownerId, hadUnread]);
+  }, [workoutId, calendar.ownerId, hadUnread, router]);
 
   const comments = thread.status === "ready" ? thread.comments : [];
   const canPost = draft.trim().length > 0 && !posting && thread.status === "ready";
@@ -78,7 +96,7 @@ export function WorkoutCommentsSection({ workoutId }: { workoutId: string }) {
     });
   };
 
-  const remove = (comment: WorkoutComment) => {
+  const remove = (comment: ThreadComment) => {
     setError(null);
     setDeletingId(comment.id);
     startDelete(async () => {
