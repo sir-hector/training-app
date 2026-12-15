@@ -6,9 +6,11 @@ import { AppNav } from "@/components/app-nav";
 import { EndCoachingButton } from "@/components/coaching/end-coaching-button";
 import { PersonRow } from "@/components/coaching/person-row";
 import { RequestRow } from "@/components/coaching/request-row";
+import { StudentRow } from "@/components/coaching/student-row";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
-import { getUserTimeZone } from "@/lib/today/server";
+import { studentInsights } from "@/lib/student-insights";
+import { getToday, getUserTimeZone } from "@/lib/today/server";
 
 export const metadata: Metadata = {
   title: "Students · Training App",
@@ -20,8 +22,10 @@ export default async function StudentsPage() {
   if (!session) redirect("/?callbackUrl=/app/students");
   const userId = session.user.id;
 
+  // "Today" in the trainer's timezone, as on their own calendar.
+  const today = await getToday();
   const [students, requests, history, timeZone] = await Promise.all([
-    coaching.studentsOf(userId),
+    studentInsights(userId, today),
     coaching.requestsFor(userId),
     coaching.history(userId),
     getUserTimeZone(),
@@ -64,21 +68,15 @@ export default async function StudentsPage() {
         </p>
       ) : (
         <ul className="flex flex-col gap-2" aria-label="Your students">
-          {students.map((r) => (
-            <li key={r.id} className="bg-card rounded-xl border p-3 sm:p-4">
-              <PersonRow
-                person={r.student}
-                startedAt={r.startedAt}
-                endedAt={null}
-                timeZone={timeZone}
-                href={`/app/students/${encodeURIComponent(r.student.id)}`}
-              >
+          {students.map((s) => (
+            <li key={s.relationship.id} className="bg-card rounded-xl border p-3 sm:p-4">
+              <StudentRow insight={s} timeZone={timeZone}>
                 <EndCoachingButton
-                  relationshipId={r.id}
-                  otherName={displayName(r.student)}
+                  relationshipId={s.relationship.id}
+                  otherName={displayName(s.relationship.student)}
                   role="trainer"
                 />
-              </PersonRow>
+              </StudentRow>
             </li>
           ))}
         </ul>

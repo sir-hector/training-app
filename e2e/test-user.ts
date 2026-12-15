@@ -101,7 +101,7 @@ export async function clearTestPlans(): Promise<void> {
   await sql()`delete from plans where user_id = ${E2E_USER_ID}`;
 }
 
-/** Start each check-in test with no daily check-ins for the e2e user. */
+/** Start each check-in test with no daily check-ins for the e2e user (and the second user). */
 export async function clearTestCheckins(): Promise<void> {
-  await sql()`delete from daily_checkins where user_id = ${E2E_USER_ID}`;
+  await sql()`delete from daily_checkins where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
 }

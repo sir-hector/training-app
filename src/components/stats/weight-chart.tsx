@@ -13,6 +13,8 @@ type Props = {
   /** The period shown, inclusive. */
   range: { from: string; to: string };
   weeks: number;
+  /** Whose chart: the owner gets a "record a check-in" nudge, a trainer doesn't. */
+  owner?: boolean;
 };
 
 /** Y ticks: whole kilograms around the data, at most ~5 of them. */
@@ -31,7 +33,7 @@ function ticksFor(min: number, max: number): number[] {
  * a 7-day rolling average line. Server-rendered inline SVG; the numbers are
  * also in a table underneath for screen readers and anyone who prefers it.
  */
-export function WeightChart({ points, average, range, weeks }: Props) {
+export function WeightChart({ points, average, range, weeks, owner = true }: Props) {
   const title = "Body weight";
   if (points.length === 0) {
     return (
@@ -43,11 +45,16 @@ export function WeightChart({ points, average, range, weeks }: Props) {
           {title}
         </h2>
         <p className="text-muted-foreground text-sm">
-          No weight recorded in the last {weeks} weeks.{" "}
-          <Link href="/app" className="hover:text-foreground underline underline-offset-4">
-            Record a check-in
-          </Link>{" "}
-          to start a trend.
+          No weight recorded in the last {weeks} weeks.
+          {owner && (
+            <>
+              {" "}
+              <Link href="/app" className="hover:text-foreground underline underline-offset-4">
+                Record a check-in
+              </Link>{" "}
+              to start a trend.
+            </>
+          )}
         </p>
       </section>
     );

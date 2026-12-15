@@ -29,6 +29,7 @@ import { plansRepo } from "@/lib/plans-repo";
 import { EMPTY_FEEDBACK } from "@/lib/workout-feedback";
 import { workoutsRepo } from "@/lib/workouts-repo";
 import {
+  calendarCheckins,
   calendarPlans,
   calendarWorkouts,
   creatorsOf,
@@ -171,6 +172,50 @@ describe("see calendar, workouts, stats", () => {
       const [row] = await checkinsRepo.listReadinessByDateRange(B, DATE, DATE);
       expect(row).toMatchObject({ userId: B, date: DATE, sleep: 4, energy: 3, soreness: 2 });
       expect("weightKg" in row).toBe(false);
+    } finally {
+      await checkinsRepo.delete(B, DATE);
+    }
+  });
+
+  it("trainer: body weight is masked in the query until the student shares it", async () => {
+    await checkinsRepo.upsert(B, DATE, { weightKg: 80, sleep: 4, energy: 3, soreness: 2 });
+    try {
+      const trainer = await trainerOnB();
+      expect(await calendarCheckins.weightVisible(trainer)).toBe(false);
+      let [row] = await calendarCheckins.list(trainer, DATE, DATE);
+      expect(row).toMatchObject({ userId: B, date: DATE, sleep: 4, energy: 3, soreness: 2 });
+      expect(row.weightKg).toBeNull();
+      // The repo read itself, not just the wrapper.
+      expect((await checkinsRepo.listForTrainer(A, B, DATE, DATE))[0].weightKg).toBeNull();
+
+      const [rel] = await coaching.studentsOf(A);
+      expect(await coaching.setShareWeight(B, rel.id, true)).toEqual({ ok: true });
+      expect(await calendarCheckins.weightVisible(trainer)).toBe(true);
+      [row] = await calendarCheckins.list(trainer, DATE, DATE);
+      expect(row.weightKg).toBe(80);
+      expect(typeof row.weightKg).toBe("number");
+
+      // The owner always sees it.
+      expect((await calendarCheckins.list(await studentB(), DATE, DATE))[0].weightKg).toBe(80);
+      expect(await calendarCheckins.weightVisible(await studentB())).toBe(true);
+    } finally {
+      await checkinsRepo.delete(B, DATE);
+    }
+  });
+
+  it("trainer: no check-ins at all for someone who isn't the student's active trainer", async () => {
+    await checkinsRepo.upsert(B, DATE, { weightKg: 80, sleep: 4, energy: 3, soreness: 2 });
+    try {
+      expect(await checkinsRepo.listForTrainer(C, B, DATE, DATE)).toEqual([]);
+      expect(await checkinsRepo.listForTrainer(D, B, DATE, DATE)).toEqual([]);
+      // The trainer's own rows aren't reachable through the student route either.
+      expect(await checkinsRepo.listForTrainer(B, A, DATE, DATE)).toEqual([]);
+      await db
+        .update(coachingRelationships)
+        .set({ endedAt: sql`now()`, shareWeight: true })
+        .where(eq(coachingRelationships.studentId, B));
+      expect(await checkinsRepo.listForTrainer(A, B, DATE, DATE)).toEqual([]);
+      expect(await coaching.weightSharedWith(A, B)).toBe(false);
     } finally {
       await checkinsRepo.delete(B, DATE);
     }
@@ -372,6 +417,32 @@ describe("mark done / tick exercises / feedback", () => {
     const row = await rowOf(w.id);
     expect(row?.effort).toBeNull();
     expect(row?.structure).toEqual(STRENGTH);
+  });
+
+  it("trainer: no — an attempt to overwrite the student's feedback changes nothing", async () => {
+    const w = await onB(A);
+    await workoutsRepo.setDone(B, w.id, true);
+    await workoutsRepo.setFeedback(B, w.id, {
+      effort: 7,
+      actualDurationMin: 45,
+      pain: true,
+      painLocation: "left knee",
+      feedbackNote: "felt heavy",
+    });
+    const before = await rowOf(w.id);
+    expect(
+      await workoutsRepo.setFeedback(A, w.id, {
+        effort: 1,
+        actualDurationMin: 5,
+        pain: false,
+        painLocation: null,
+        feedbackNote: "trainer wrote this",
+      }),
+    ).toBeNull();
+    expect(await rowOf(w.id)).toEqual(before);
+    // The trainer still reads it, read-only, on the student's calendar.
+    const [seen] = await calendarWorkouts.list(await trainerOnB(), DATE, DATE);
+    expect(seen).toMatchObject({ effort: 7, actualDurationMin: 45, painLocation: "left knee" });
   });
 
   it("trainer: no — calendarWorkouts offers no way to do it at all", () => {

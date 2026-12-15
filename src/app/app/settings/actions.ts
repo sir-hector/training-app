@@ -96,3 +96,28 @@ export async function cancelCoachingRequest(requestId: string): Promise<ActionRe
   revalidatePath("/app", "layout");
   return { ok: true };
 }
+
+/**
+ * Let (or stop letting) the signed-in user's trainer see their body weight.
+ * Student-only by construction: the module scopes the UPDATE to the student
+ * of an active relationship.
+ */
+export async function setShareWeight(
+  relationshipId: string,
+  value: boolean,
+): Promise<ActionResult> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const parsed = z
+    .object({ id: z.uuid(), value: z.boolean() })
+    .safeParse({ id: relationshipId, value });
+  if (!parsed.success) return { ok: false, message: "Invalid request." };
+
+  const result = await coaching.setShareWeight(userId, parsed.data.id, parsed.data.value);
+  if (!result.ok) return { ok: false, message: "This coaching has ended." };
+
+  // Settings, and the trainer's view of this student's stats.
+  revalidatePath("/app", "layout");
+  return { ok: true };
+}

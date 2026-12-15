@@ -24,6 +24,8 @@ export type CoachingRelationshipView = {
   startedAt: Date;
   /** Null while active. */
   endedAt: Date | null;
+  /** Whether the student lets the trainer see their body weight. */
+  shareWeight: boolean;
 };
 
 export type InviteError = "not_found" | "expired" | "used" | "own_link" | "already_coached";
@@ -66,6 +68,7 @@ const relationshipColumns = {
   student: { id: students.id, name: students.name, email: students.email },
   startedAt: coachingRelationships.startedAt,
   endedAt: coachingRelationships.endedAt,
+  shareWeight: coachingRelationships.shareWeight,
 };
 
 function relationships() {
@@ -192,6 +195,7 @@ export const coaching = {
               studentId: sql`${userId}::text`.as("student_id"),
               startedAt: sql`now()`.as("started_at"),
               endedAt: sql`null::timestamptz`.as("ended_at"),
+              shareWeight: sql`false`.as("share_weight"),
             })
             .from(claimed),
         )
@@ -251,6 +255,31 @@ export const coaching = {
       )
       .returning({ id: coachingRelationships.id });
     return rows.length > 0;
+  },
+
+  /**
+   * Let (or stop letting) the trainer see the student's body weight. One
+   * UPDATE scoped to the **student** of an **active** relationship: the
+   * trainer can't grant it to themselves, and an ended relationship can't be
+   * changed. `not_found` covers everything that didn't match.
+   */
+  async setShareWeight(
+    studentId: string,
+    relationshipId: string,
+    value: boolean,
+  ): Promise<{ ok: true } | { ok: false; reason: "not_found" }> {
+    const rows = await db
+      .update(coachingRelationships)
+      .set({ shareWeight: value })
+      .where(
+        and(
+          eq(coachingRelationships.id, relationshipId),
+          eq(coachingRelationships.studentId, studentId),
+          isNull(coachingRelationships.endedAt),
+        ),
+      )
+      .returning({ id: coachingRelationships.id });
+    return rows.length > 0 ? { ok: true } : { ok: false, reason: "not_found" };
   },
 
   /** Ended relationships the user was part of, on either side, most recent first. */
@@ -412,6 +441,7 @@ export const coaching = {
               studentId: claimed.studentId,
               startedAt: sql`now()`.as("started_at"),
               endedAt: sql`null::timestamptz`.as("ended_at"),
+              shareWeight: sql`false`.as("share_weight"),
             })
             .from(claimed),
         )
@@ -465,6 +495,22 @@ export const coaching = {
       await notify((n) => n.requestDeclined({ request, student, trainer }));
     }
     return true;
+  },
+
+  /** Whether `studentId` shares body weight with `trainerId` through an active relationship. */
+  async weightSharedWith(trainerId: string, studentId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ shareWeight: coachingRelationships.shareWeight })
+      .from(coachingRelationships)
+      .where(
+        and(
+          eq(coachingRelationships.trainerId, trainerId),
+          eq(coachingRelationships.studentId, studentId),
+          isNull(coachingRelationships.endedAt),
+        ),
+      )
+      .limit(1);
+    return row?.shareWeight ?? false;
   },
 
   /**

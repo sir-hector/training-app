@@ -5,10 +5,9 @@ import { TypeBreakdown } from "@/components/stats/type-breakdown";
 import { LoadChart } from "@/components/stats/load-chart";
 import { WeeklyChart } from "@/components/stats/weekly-chart";
 import { WeightChart } from "@/components/stats/weight-chart";
-import { calendarWorkouts, type CalendarScope } from "@/lib/calendar";
+import { calendarCheckins, calendarWorkouts, type CalendarScope } from "@/lib/calendar";
 import { CHECKIN_SCALES } from "@/lib/checkin-form";
 import { lastDaysRange, rollingAverage, seriesOf, trend } from "@/lib/checkin-stats";
-import { checkinsRepo } from "@/lib/checkins-repo";
 import {
   computeWorkoutStats,
   lastWeeksRange,
@@ -32,22 +31,21 @@ type Props = {
 
 /**
  * The stats page body for a calendar: the owner's own, or a student's as
- * seen by their trainer. A trainer's view reads check-ins without body
- * weight (`listReadinessByDateRange`) and so has no weight chart.
+ * seen by their trainer. A trainer's check-ins come through the coaching
+ * relationship, which masks body weight in the query unless the student
+ * shares it; the weight chart is shown only then.
  */
 export async function StatsView({ scope, today }: Props) {
   const trainer = scope.access === "trainer";
   const range = lastWeeksRange(today, WEEKS);
   const checkinRange = lastDaysRange(today, CHECKIN_WEEKS);
-  const [workouts, checkins] = await Promise.all([
+  const [workouts, checkins, weightVisible] = await Promise.all([
     calendarWorkouts.list(scope, range.from, range.to),
-    trainer
-      ? checkinsRepo.listReadinessByDateRange(scope.ownerId, checkinRange.from, checkinRange.to)
-      : checkinsRepo.listByDateRange(scope.ownerId, checkinRange.from, checkinRange.to),
+    calendarCheckins.list(scope, checkinRange.from, checkinRange.to),
+    calendarCheckins.weightVisible(scope),
   ]);
   const stats = computeWorkoutStats(workouts, { ...range, today });
-  // Weight stays private to the owner: the trainer's rows never carry it.
-  const weight = trainer ? null : seriesOf(checkins, "weightKg");
+  const weight = weightVisible ? seriesOf(checkins, "weightKg") : null;
   const readiness = CHECKIN_SCALES.map((key) => {
     const points = seriesOf(checkins, key);
     return { key, points, trend: trend(points, today) };
@@ -107,6 +105,7 @@ export async function StatsView({ scope, today }: Props) {
             average={rollingAverage(weight)}
             range={checkinRange}
             weeks={CHECKIN_WEEKS}
+            owner={!trainer}
           />
         </div>
       )}

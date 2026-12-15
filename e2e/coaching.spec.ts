@@ -59,7 +59,7 @@ test("invite → accept → both sides see it → end → gone", async ({ page, 
   await student.getByRole("button", { name: "Accept" }).click();
   await expect(student).toHaveURL(/\/app\/settings$/);
   const trainerSection = student.getByRole("region", { name: "Trainer" });
-  await expect(trainerSection.getByText("E2E Tester")).toBeVisible();
+  await expect(trainerSection.getByText("E2E Tester", { exact: true })).toBeVisible();
   await expect(trainerSection.getByText(/since \d+ \w+ \d{4}/)).toBeVisible();
 
   // The link is spent, and a second trainer is refused while coached.

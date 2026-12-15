@@ -1,0 +1,1 @@
+ALTER TABLE "coaching_relationships" ADD COLUMN "share_weight" boolean DEFAULT false NOT NULL;

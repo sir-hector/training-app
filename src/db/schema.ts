@@ -277,6 +277,11 @@ export const coachingRelationships = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     /** Null while the relationship is active; ended ones are kept as history. */
     endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    /**
+     * Whether the student lets this trainer see their body weight. Off by
+     * default; only the student can turn it on (see ADR 0001).
+     */
+    shareWeight: boolean("share_weight").notNull().default(false),
   },
   (t) => [
     // A student has at most one active trainer.

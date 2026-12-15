@@ -75,7 +75,7 @@ test("request → badge → accept → both sides see it", async ({ page, browse
   // The student sees the trainer in Settings, and no pending request.
   await student.goto("/app/settings");
   const trainerSection = student.getByRole("region", { name: "Trainer" });
-  await expect(trainerSection.getByText("E2E Tester")).toBeVisible();
+  await expect(trainerSection.getByText("E2E Tester", { exact: true })).toBeVisible();
   await expect(trainerSection.getByText(/since \d+ \w+ \d{4}/)).toBeVisible();
   await expect(student.getByText(/Request sent to/)).toHaveCount(0);
   await studentContext.close();
