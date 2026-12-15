@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -430,3 +431,55 @@ export const workoutCommentReads = pgTable(
 );
 
 export type WorkoutCommentRow = typeof workoutComments.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Strava: a user's link to their Strava account and the activities imported
+// from it. Strava's API agreement allows showing this data only to the user
+// who connected, so nothing a trainer reads may touch these tables (see
+// CONTEXT.md, "Strava activity").
+// ---------------------------------------------------------------------------
+
+export const stravaConnections = pgTable("strava_connections", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** Strava's athlete id; one Strava account links to at most one user. */
+  athleteId: bigint("athlete_id", { mode: "number" }).notNull().unique(),
+  athleteName: text("athlete_name").notNull(),
+  /** AES-256-GCM ciphertext (see `lib/strava/crypto`); never stored in the clear. */
+  accessToken: text("access_token").notNull(),
+  /** AES-256-GCM ciphertext, like `accessToken`. */
+  refreshToken: text("refresh_token").notNull(),
+  /** When the access token expires. */
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  /** The scopes the athlete granted, comma-separated as Strava returns them. */
+  scope: text("scope").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+export const stravaActivities = pgTable(
+  "strava_activities",
+  {
+    /** Strava's activity id. */
+    id: bigint("id", { mode: "number" }).primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The day it started, in the athlete's local time; "YYYY-MM-DD". */
+    startDateLocal: date("start_date_local", { mode: "string" }).notNull(),
+    /** Strava's `sport_type`, e.g. "Run", "TrailRun", "Ride". */
+    sportType: text("sport_type").notNull(),
+    name: text("name").notNull(),
+    distanceM: integer("distance_m").notNull(),
+    movingTimeS: integer("moving_time_s").notNull(),
+    elapsedTimeS: integer("elapsed_time_s").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index("strava_activities_user_id_start_date_local_idx").on(t.userId, t.startDateLocal)],
+);
+
+export type StravaConnection = typeof stravaConnections.$inferSelect;
+export type StravaActivity = typeof stravaActivities.$inferSelect;
