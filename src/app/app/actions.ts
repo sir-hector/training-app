@@ -4,9 +4,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
 import type { DailyCheckin, Workout } from "@/db/schema";
-import { calendarWorkouts, resolveCalendar, type CalendarScope } from "@/lib/calendar";
+import {
+  calendarComments,
+  calendarWorkouts,
+  resolveCalendar,
+  type CalendarScope,
+  type WorkoutComment,
+} from "@/lib/calendar";
 import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
 import { checkinsRepo } from "@/lib/checkins-repo";
+import { parseCommentBody } from "@/lib/comments/body";
 import { getToday } from "@/lib/today/server";
 import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedback";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
@@ -344,4 +351,81 @@ export async function saveWorkoutFeedback(
   revalidatePath("/app");
   revalidatePath("/app/stats");
   return { status: "success", workout: updated };
+}
+
+// ---------------------------------------------------------------------------
+// Workout comments
+// ---------------------------------------------------------------------------
+
+export type CommentsResult =
+  { ok: true; comments: WorkoutComment[] } | { ok: false; message: string };
+
+/**
+ * The thread of a workout on the viewer's own calendar or, with `ownerId`, a
+ * student's, and mark it read. `hadUnread` is the card's unread flag: only
+ * then is the calendar refreshed to clear the dot.
+ */
+export async function openWorkoutComments(
+  workoutId: string,
+  ownerId: string | undefined,
+  hadUnread: boolean,
+): Promise<CommentsResult> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, message: "You must be signed in." };
+  const id = z.uuid().safeParse(workoutId);
+  if (!id.success) return { ok: false, message: "Invalid request." };
+
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Workout not found." };
+  const comments = await calendarComments.list(scope, id.data);
+  if (!comments) return { ok: false, message: "Workout not found." };
+  await calendarComments.markRead(scope, id.data);
+  if (hadUnread === true) revalidateCalendar(scope);
+  return { ok: true, comments };
+}
+
+export type PostCommentResult =
+  { ok: true; comment: WorkoutComment } | { ok: false; message: string };
+
+/** Post a comment as the signed-in user on a workout of a calendar they can see. */
+export async function postWorkoutComment(
+  workoutId: string,
+  ownerId: string | undefined,
+  body: string,
+): Promise<PostCommentResult> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, message: "You must be signed in." };
+  const id = z.uuid().safeParse(workoutId);
+  if (!id.success) return { ok: false, message: "Invalid request." };
+  const parsed = parseCommentBody(body);
+  if (!parsed.ok) return { ok: false, message: parsed.message };
+
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Workout not found." };
+  const comment = await calendarComments.post(scope, id.data, parsed.body);
+  if (!comment) return { ok: false, message: "Workout not found." };
+  revalidateCalendar(scope);
+  return { ok: true, comment };
+}
+
+export type DeleteCommentResult = { ok: true } | { ok: false; message: string };
+
+/** Delete one of the signed-in user's own comments; anyone else's is "not found". */
+export async function deleteWorkoutComment(
+  commentId: string,
+  ownerId: string | undefined,
+): Promise<DeleteCommentResult> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, message: "You must be signed in." };
+  const id = z.uuid().safeParse(commentId);
+  if (!id.success) return { ok: false, message: "Invalid request." };
+
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Comment not found." };
+  // `author_id = viewer` is in the delete's WHERE clause.
+  if (!(await calendarComments.delete(scope, id.data))) {
+    return { ok: false, message: "Comment not found." };
+  }
+  revalidateCalendar(scope);
+  return { ok: true };
 }
