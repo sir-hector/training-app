@@ -128,3 +128,10 @@ export function movingMinutes(movingTimeS: number): number | null {
   const minutes = Math.round(movingTimeS / 60);
   return minutes >= 1 && minutes <= 1440 ? minutes : null;
 }
+
+/** "49 min", "1 h 05 min": an activity's moving time for the suggestion panel. */
+export function formatMovingTime(movingTimeS: number): string {
+  const minutes = Math.round(movingTimeS / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}

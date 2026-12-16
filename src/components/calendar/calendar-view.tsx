@@ -3,6 +3,7 @@ import { MonthNav } from "@/components/calendar/month-nav";
 import { calendarComments, calendarWorkouts, creatorsOf, type CalendarScope } from "@/lib/calendar";
 import { getMonthGrid } from "@/lib/calendar-grid";
 import { checkinsRepo } from "@/lib/checkins-repo";
+import type { StravaCalendar } from "@/lib/strava/suggestions";
 import { CalendarProvider } from "./calendar-context";
 
 const MONTH_PARAM = /^(\d{4})-(\d{2})$/;
@@ -20,6 +21,16 @@ export function resolveMonth(
   return { year: Number(todayIso.slice(0, 4)), month: Number(todayIso.slice(5, 7)) };
 }
 
+/** The days the month grid shows, padding days included: what to load for it. */
+export function visibleRange(
+  monthParam: string | undefined,
+  todayIso: string,
+): { from: string; to: string } {
+  const { year, month } = resolveMonth(monthParam, todayIso);
+  const days = getMonthGrid(year, month).weeks.flat();
+  return { from: days[0].iso, to: days[days.length - 1].iso };
+}
+
 type Props = {
   /** Whose calendar and who's looking; from `resolveCalendar`. */
   scope: CalendarScope;
@@ -29,6 +40,11 @@ type Props = {
   todayIso: string;
   /** Where this calendar's month links point. */
   basePath: string;
+  /**
+   * The owner's Strava suggestions for `visibleRange`. Only the owner's own
+   * page passes them; a trainer's view of a student never does.
+   */
+  strava?: StravaCalendar;
 };
 
 /**
@@ -36,7 +52,7 @@ type Props = {
  * trainer. Loads the data for the whole visible
  * grid and hands the components the scope through `CalendarProvider`.
  */
-export async function CalendarView({ scope, monthParam, todayIso, basePath }: Props) {
+export async function CalendarView({ scope, monthParam, todayIso, basePath, strava }: Props) {
   const trainer = scope.access === "trainer";
   const { year, month } = resolveMonth(monthParam, todayIso);
   const grid = getMonthGrid(year, month);
@@ -65,6 +81,8 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath }: Pr
         basePath,
         creators,
         comments,
+        // Belt and braces: never hand Strava data to anyone but the owner.
+        ...(scope.access === "owner" && strava && { strava }),
       }}
     >
       <MonthNav year={year} month={month} basePath={basePath} />

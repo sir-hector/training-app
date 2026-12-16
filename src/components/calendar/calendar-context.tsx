@@ -3,6 +3,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { CalendarRole } from "@/lib/calendar/assigned";
 import type { CommentSummary } from "@/lib/comments";
+import type { StravaCalendar } from "@/lib/strava/suggestions";
 
 export type CalendarContextValue = {
   /**
@@ -19,6 +20,12 @@ export type CalendarContextValue = {
   creators: Record<string, string>;
   /** Comment count and the viewer's unread flag, by workout id; absent means no comments. */
   comments: Record<string, CommentSummary>;
+  /**
+   * The owner's Strava suggestions and day chips. Only the owner's own
+   * calendar page ever fills this (Strava data is theirs alone); everywhere
+   * else it stays empty.
+   */
+  strava: StravaCalendar;
 };
 
 /** Today's single-user behaviour: the viewer's own calendar under /app. */
@@ -27,6 +34,7 @@ const OWN_CALENDAR: CalendarContextValue = {
   basePath: "/app",
   creators: {},
   comments: {},
+  strava: { byWorkout: {}, unmatched: {} },
 };
 
 const CalendarContext = createContext<CalendarContextValue>(OWN_CALENDAR);

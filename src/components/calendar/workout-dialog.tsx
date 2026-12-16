@@ -36,6 +36,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { useWorkoutFields, WorkoutFields } from "@/components/workout-form/workout-fields";
 import { useCalendar } from "./calendar-context";
 import { WorkoutCommentsSection } from "./workout-comments-section";
+import { StravaSuggestionsSection } from "./strava-suggestions-section";
 import { WorkoutFeedbackSection } from "./workout-feedback-section";
 import {
   exerciseProgress,
@@ -141,6 +142,12 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
   const [toggling, startToggle] = useTransition();
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [justMarkedDone, setJustMarkedDone] = useState(false);
+  // Bumped by "Use this", so the feedback section remounts with the values
+  // Strava filled in (it keeps its own input state while mounted).
+  const [stravaUses, setStravaUses] = useState(0);
+  // The owner's matching Strava activities; the context is empty elsewhere.
+  const stravaMatches =
+    workout && calendar.access === "owner" ? (calendar.strava.byWorkout[workout.id] ?? []) : [];
   const toggleDone = () => {
     if (!workout) return;
     const next = !workout.done;
@@ -270,13 +277,22 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                 {toggleError}
               </p>
             )}
+            {workout && stravaMatches.length > 0 && (
+              <StravaSuggestionsSection
+                workout={workout}
+                suggestions={stravaMatches}
+                disabled={busy}
+                onOptimistic={onOptimistic}
+                onUsed={() => setStravaUses((n) => n + 1)}
+              />
+            )}
             {workout?.done && (
               <WorkoutFeedbackSection
                 // Remount when done flips so the section starts fresh (and
-                // expanded) right after "Mark as done".
-                key={justMarkedDone ? "just-done" : "done"}
+                // expanded) right after "Mark as done" or "Use this".
+                key={`${justMarkedDone ? "just-done" : "done"}-${stravaUses}`}
                 workout={workout}
-                defaultOpen={justMarkedDone}
+                defaultOpen={justMarkedDone || stravaUses > 0}
                 disabled={busy}
                 readOnly={trainer}
               />

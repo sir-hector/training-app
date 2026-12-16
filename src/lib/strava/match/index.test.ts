@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SPORT_TYPES } from "../activity";
 import {
+  formatMovingTime,
   matchActivities,
   movingMinutes,
   suggestedWorkoutType,
@@ -157,5 +158,14 @@ describe("movingMinutes", () => {
     expect(movingMinutes(0)).toBeNull();
     expect(movingMinutes(1440 * 60)).toBe(1440);
     expect(movingMinutes(1441 * 60)).toBeNull();
+  });
+});
+
+describe("formatMovingTime", () => {
+  it("shows minutes, and hours past the hour", () => {
+    expect(formatMovingTime(2989)).toBe("50 min");
+    expect(formatMovingTime(0)).toBe("0 min");
+    expect(formatMovingTime(3600)).toBe("1 h 00 min");
+    expect(formatMovingTime(3 * 3600 + 5 * 60 + 20)).toBe("3 h 05 min");
   });
 });
