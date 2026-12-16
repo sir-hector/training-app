@@ -268,3 +268,56 @@ export function loadSpike(
   if (baseline <= 0 || current <= threshold * baseline) return null;
   return { current, baseline, increase: current / baseline - 1 };
 }
+
+// ---------------------------------------------------------------------------
+// Distance (workout feedback)
+// ---------------------------------------------------------------------------
+
+/** The fields weekly distance needs; a full `Workout` row fits. */
+export type DistanceWorkout = {
+  date: string;
+  done: boolean;
+  actualDistanceM: number | null;
+};
+
+export type DistanceWeek = {
+  /** Monday, "YYYY-MM-DD". */
+  start: string;
+  /** Sunday, "YYYY-MM-DD". */
+  end: string;
+  /** Metres over the week's done workouts that report a distance; null when none does. */
+  distanceM: number | null;
+  /** Done workouts that contributed to `distanceM`. */
+  workouts: number;
+};
+
+/**
+ * Weekly distance from workout feedback over Monday-start weeks covering
+ * `from`…`to` (widened to full weeks). Only done workouts count, whatever
+ * the distance's source (typed in, or a confirmed Strava suggestion).
+ */
+export function weeklyDistance(
+  workouts: readonly DistanceWorkout[],
+  range: { from: string; to: string },
+): DistanceWeek[] {
+  const first = startOfWeekIso(range.from);
+  const last = startOfWeekIso(range.to);
+  if (first > last) throw new RangeError(`from (${range.from}) is after to (${range.to})`);
+
+  const weeks: DistanceWeek[] = [];
+  const index = new Map<string, DistanceWeek>();
+  for (let start = first; start <= last; start = addDaysIso(start, 7)) {
+    const week: DistanceWeek = { start, end: addDaysIso(start, 6), distanceM: null, workouts: 0 };
+    weeks.push(week);
+    index.set(start, week);
+  }
+
+  for (const w of workouts) {
+    if (!w.done || w.actualDistanceM === null) continue;
+    const week = index.get(startOfWeekIso(w.date));
+    if (!week) continue;
+    week.distanceM = (week.distanceM ?? 0) + w.actualDistanceM;
+    week.workouts++;
+  }
+  return weeks;
+}

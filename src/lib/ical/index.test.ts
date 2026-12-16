@@ -200,6 +200,7 @@ describe("workout events", () => {
       completedAt: new Date("2026-12-15T18:00:00Z"),
       effort: 9,
       actualDurationMin: 137,
+      actualDistanceM: 54_321,
       pain: true,
       painLocation: "SECRET-PAIN-LEFT-KNEE",
       feedbackNote: "SECRET-FEEDBACK-NOTE",
@@ -209,6 +210,7 @@ describe("workout events", () => {
     expect(ics).toContain("Plan notes");
     expect(ics).not.toContain("SECRET");
     expect(ics).not.toContain("137");
+    expect(ics).not.toContain("54321");
     expect(ics).not.toMatch(/effort|pain/i);
     expect(ics).not.toContain("9/10");
   });

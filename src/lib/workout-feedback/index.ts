@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Workout feedback: what a user reports about one done workout (effort,
- * actual duration, pain, a note). Always optional. Pure: validation and
+ * actual duration, distance, pain, a note). Always optional. Pure: validation and
  * form parsing only, no I/O.
  */
 
@@ -26,6 +26,8 @@ export const EFFORT_VALUES = Array.from(
 export type WorkoutFeedback = {
   effort: number | null;
   actualDurationMin: number | null;
+  /** Metres; the form takes kilometres. */
+  actualDistanceM: number | null;
   pain: boolean;
   painLocation: string | null;
   feedbackNote: string | null;
@@ -34,6 +36,7 @@ export type WorkoutFeedback = {
 export const EMPTY_FEEDBACK: WorkoutFeedback = {
   effort: null,
   actualDurationMin: null,
+  actualDistanceM: null,
   pain: false,
   painLocation: null,
   feedbackNote: null,
@@ -58,6 +61,30 @@ const optionalInt = (min: number, max: number, message: string) =>
     return v;
   }, z.number({ message }).int(message).min(min, message).max(max, message).nullable());
 
+const DISTANCE_MESSAGE = `Distance must be between ${FEEDBACK_LIMITS.distanceM.min / 1000} and ${FEEDBACK_LIMITS.distanceM.max / 1000} km`;
+
+/**
+ * An optional distance: a number of metres, or a form's kilometres ("12.5",
+ * "12,5"; "" / missing / null → null), rounded to whole metres.
+ */
+const optionalDistanceM = z.preprocess(
+  (v) => {
+    if (v === null || v === undefined) return null;
+    if (typeof v === "string") {
+      const t = v.trim().replace(",", ".");
+      if (t === "") return null;
+      return /^\d+(\.\d+)?$/.test(t) ? Math.round(Number(t) * 1000) : v;
+    }
+    return v;
+  },
+  z
+    .number({ message: DISTANCE_MESSAGE })
+    .int(DISTANCE_MESSAGE)
+    .min(FEEDBACK_LIMITS.distanceM.min, DISTANCE_MESSAGE)
+    .max(FEEDBACK_LIMITS.distanceM.max, DISTANCE_MESSAGE)
+    .nullable(),
+);
+
 export const workoutFeedbackSchema = z
   .object({
     effort: optionalInt(
@@ -70,6 +97,7 @@ export const workoutFeedbackSchema = z
       FEEDBACK_LIMITS.durationMin.max,
       `Duration must be between ${FEEDBACK_LIMITS.durationMin.min} and ${FEEDBACK_LIMITS.durationMin.max} minutes`,
     ),
+    actualDistanceM: optionalDistanceM,
     pain: z.preprocess((v) => v === true || v === "true" || v === "on", z.boolean()),
     painLocation: optionalText(FEEDBACK_LIMITS.painLocation.max, "Location is too long"),
     feedbackNote: optionalText(FEEDBACK_LIMITS.note.max, "Note is too long"),
@@ -88,6 +116,8 @@ export type ParsedFeedbackForm =
 export const FEEDBACK_FIELDS = {
   effort: "effort",
   actualDurationMin: "actualDurationMin",
+  /** Kilometres, parsed to `actualDistanceM` in metres. */
+  actualDistanceKm: "actualDistanceKm",
   pain: "pain",
   painLocation: "painLocation",
   feedbackNote: "feedbackNote",
@@ -105,6 +135,7 @@ export function parseFeedbackForm(formData: FormData): ParsedFeedbackForm {
   const parsed = workoutFeedbackSchema.safeParse({
     effort: get(FEEDBACK_FIELDS.effort),
     actualDurationMin: get(FEEDBACK_FIELDS.actualDurationMin),
+    actualDistanceM: get(FEEDBACK_FIELDS.actualDistanceKm),
     pain: get(FEEDBACK_FIELDS.pain),
     painLocation: get(FEEDBACK_FIELDS.painLocation),
     feedbackNote: get(FEEDBACK_FIELDS.feedbackNote),
@@ -125,6 +156,7 @@ export function hasFeedback(f: WorkoutFeedback): boolean {
   return (
     f.effort !== null ||
     f.actualDurationMin !== null ||
+    f.actualDistanceM !== null ||
     f.pain ||
     f.painLocation !== null ||
     f.feedbackNote !== null
@@ -140,4 +172,14 @@ export function trainingLoad(
 ): number | null {
   if (f.effort === null || f.actualDurationMin === null) return null;
   return f.effort * f.actualDurationMin;
+}
+
+/** "10.5 km": metres as kilometres, at most two decimals, trailing zeros dropped. */
+export function formatDistanceKm(metres: number): string {
+  return `${formatKm(metres)} km`;
+}
+
+/** Metres as a kilometre number for an input: "10.5", "0.25", "21.1". */
+export function formatKm(metres: number): string {
+  return String(Math.round(metres / 10) / 100);
 }

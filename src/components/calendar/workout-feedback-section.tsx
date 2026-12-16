@@ -13,6 +13,8 @@ import {
   EFFORT_VALUES,
   FEEDBACK_FIELDS,
   FEEDBACK_LIMITS,
+  formatDistanceKm,
+  formatKm,
   hasFeedback,
   type WorkoutFeedback,
 } from "@/lib/workout-feedback";
@@ -20,11 +22,12 @@ import { cn } from "@/lib/utils";
 
 const initial: SaveFeedbackState = { status: "idle" };
 
-/** "Effort 7 · 45 min · Pain: left knee" — the collapsed one-liner. */
+/** "Effort 7 · 45 min · 10 km · Pain: left knee" — the collapsed one-liner. */
 export function summarizeFeedback(f: WorkoutFeedback): string | null {
   const parts: string[] = [];
   if (f.effort !== null) parts.push(`Effort ${f.effort}`);
   if (f.actualDurationMin !== null) parts.push(`${f.actualDurationMin} min`);
+  if (f.actualDistanceM !== null) parts.push(formatDistanceKm(f.actualDistanceM));
   if (f.pain) parts.push(f.painLocation ? `Pain: ${f.painLocation}` : "Pain");
   if (parts.length === 0 && f.feedbackNote) parts.push("Note");
   return parts.length ? parts.join(" · ") : null;
@@ -59,6 +62,9 @@ export function WorkoutFeedbackSection({
   const [duration, setDuration] = useState(
     workout.actualDurationMin === null ? "" : String(workout.actualDurationMin),
   );
+  const [distance, setDistance] = useState(
+    workout.actualDistanceM === null ? "" : formatKm(workout.actualDistanceM),
+  );
   const [painLocation, setPainLocation] = useState(workout.painLocation ?? "");
   const [note, setNote] = useState(workout.feedbackNote ?? "");
   const [state, formAction, pending] = useActionState(saveWorkoutFeedback, initial);
@@ -92,6 +98,10 @@ export function WorkoutFeedbackSection({
             <dd>{workout.effort === null ? "–" : `${workout.effort} / 10`}</dd>
             <dt className="text-muted-foreground">Duration</dt>
             <dd>{workout.actualDurationMin === null ? "–" : `${workout.actualDurationMin} min`}</dd>
+            <dt className="text-muted-foreground">Distance</dt>
+            <dd>
+              {workout.actualDistanceM === null ? "–" : formatDistanceKm(workout.actualDistanceM)}
+            </dd>
             <dt className="text-muted-foreground">Pain</dt>
             <dd className={cn(workout.pain && "text-destructive")}>
               {workout.pain ? (workout.painLocation ?? "Yes") : "No"}
@@ -189,25 +199,42 @@ export function WorkoutFeedbackSection({
             {errors?.effort && <FieldError>{errors.effort}</FieldError>}
           </div>
 
-          <Field data-invalid={errors?.actualDurationMin ? true : undefined}>
-            <FieldLabel htmlFor="workout-duration">Duration (min)</FieldLabel>
-            <Input
-              id="workout-duration"
-              name={FEEDBACK_FIELDS.actualDurationMin}
-              type="number"
-              inputMode="numeric"
-              // No min/max: the browser's own bubble would block the submit;
-              // the server reports the range as an inline field error instead.
-              step={1}
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              placeholder="e.g. 45"
-              aria-invalid={!!errors?.actualDurationMin}
-              disabled={frozen}
-              className="w-28"
-            />
-            {errors?.actualDurationMin && <FieldError>{errors.actualDurationMin}</FieldError>}
-          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field data-invalid={errors?.actualDurationMin ? true : undefined}>
+              <FieldLabel htmlFor="workout-duration">Duration (min)</FieldLabel>
+              <Input
+                id="workout-duration"
+                name={FEEDBACK_FIELDS.actualDurationMin}
+                type="number"
+                inputMode="numeric"
+                // No min/max: the browser's own bubble would block the submit;
+                // the server reports the range as an inline field error instead.
+                step={1}
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
+                placeholder="e.g. 45"
+                aria-invalid={!!errors?.actualDurationMin}
+                disabled={frozen}
+              />
+              {errors?.actualDurationMin && <FieldError>{errors.actualDurationMin}</FieldError>}
+            </Field>
+            <Field data-invalid={errors?.actualDistanceM ? true : undefined}>
+              <FieldLabel htmlFor="workout-distance">Distance (km)</FieldLabel>
+              <Input
+                id="workout-distance"
+                name={FEEDBACK_FIELDS.actualDistanceKm}
+                // Text, not number: "10,5" is how half of Europe types it.
+                type="text"
+                inputMode="decimal"
+                value={distance}
+                onChange={(e) => setDistance(e.target.value)}
+                placeholder="e.g. 10.5"
+                aria-invalid={!!errors?.actualDistanceM}
+                disabled={frozen}
+              />
+              {errors?.actualDistanceM && <FieldError>{errors.actualDistanceM}</FieldError>}
+            </Field>
+          </div>
 
           <div className="flex flex-col gap-2">
             <label className="flex items-center justify-between gap-3 text-sm font-medium">

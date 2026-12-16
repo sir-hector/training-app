@@ -206,7 +206,8 @@ export const workoutsRepo = {
   },
 
   /**
-   * Record workout feedback (effort, actual duration, pain, note) on a
+   * Record workout feedback (effort, actual duration and distance, pain,
+   * note) on a
    * **done** workout. Every field may be null/false, so passing
    * `EMPTY_FEEDBACK` clears it. One UPDATE scoped by user, id and
    * `done = true`: returns null (nothing written) both when the workout isn't
@@ -230,6 +231,7 @@ export const workoutsRepo = {
       .set({
         effort: feedback.effort,
         actualDurationMin: feedback.actualDurationMin,
+        actualDistanceM: feedback.actualDistanceM,
         pain: feedback.pain,
         painLocation: feedback.pain ? normalizeNotes(feedback.painLocation) : null,
         feedbackNote: normalizeNotes(feedback.feedbackNote),
