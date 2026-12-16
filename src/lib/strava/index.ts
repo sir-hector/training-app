@@ -5,10 +5,11 @@
  * **Owner-only by construction.** Strava's API agreement allows showing a
  * user's Strava data only to that user (see CONTEXT.md, "Strava activity").
  * Every method takes the signed-in user's own id and scopes its query to it;
- * there is deliberately no method that takes a `CalendarScope`, a student id
- * or a trainer id, and nothing a trainer reads (`/app/students/*`,
- * `lib/student-insights`, `lib/calendar`) may import this module. An
- * integration test enforces that.
+ * there is deliberately no method that takes a student id or a trainer id.
+ * Suggestions (`./suggestions`) take a `CalendarScope` and put "viewer is
+ * the owner" in their SQL, so a trainer's scope reads and writes nothing.
+ * Nothing a trainer reads (`/app/students/*`, `lib/student-insights`,
+ * `lib/calendar`) may import this module. An integration test enforces that.
  */
 import { and, count, eq, exists, gte, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -20,6 +21,12 @@ import { decryptToken, encryptToken } from "./crypto";
 
 export { isStravaEnabled } from "./config";
 export { STRAVA_SCOPE, StravaApiError } from "./client";
+export {
+  EMPTY_STRAVA_CALENDAR,
+  stravaSuggestions,
+  type StravaCalendar,
+  type StravaSuggestion,
+} from "./suggestions";
 
 /** How far back Connect and "Sync now" import. */
 export const SYNC_DAYS = 30;
