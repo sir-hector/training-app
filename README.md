@@ -35,7 +35,7 @@ A private, calendar-based training planner. Plan workouts on a month grid, tick 
 - **Calendar subscription** (Settings): a private iCal URL (`/api/calendar/<token>`) for Google Calendar, Apple Calendar or Outlook, with your workouts from 90 days back to a year ahead as all-day events, assigned workouts included. The URL is shown once (the database keeps only its SHA-256), can be reset (the old URL 404s at once) or turned off, and never carries workout feedback or check-ins
 - **Optimistic UI**: changes appear instantly and reconcile with the server
 - **Google sign-in** with database sessions; every query is scoped to the signed-in user
-- **Strava** (optional, see [Strava](#strava)): connect in Settings to import your last 30 days of activities and keep them in sync. Visible only to you, never to your trainer
+- **Strava** (optional, see [Strava](#strava)): connect in Settings to import your last 30 days of activities and keep them in sync. Visible only to you, never to your trainer. A matching activity shows up on your workout as a **Strava suggestion**: **Use this** marks it done and fills duration and distance (keeping anything you already entered); an activity with no matching workout gets a quiet chip on its day to **Add as done workout**
 
 See [`PRD.md`](./PRD.md) for the full design record and the reasoning behind each choice.
 
@@ -235,6 +235,15 @@ Webhook events are acted on only after re-reading Strava with the athlete's own 
 doesn't sign events): a created or updated activity is fetched and stored, one Strava no longer has
 is deleted, and an `athlete` event with `authorized: "false"` deletes the connection and its
 activities once Strava rejects the stored token. "Sync now" re-imports the last 30 days.
+
+**Suggestions** (`src/lib/strava/match`, `src/lib/strava/suggestions`): an unlinked activity
+matches a workout on the same local day whose type its sport maps to (runs → run, long run, tempo,
+intervals; rides → bike; weight training, CrossFit, workout → gym, strength; yoga, Pilates →
+mobility; anything else → other). Only the owner's calendar page loads them, and every query puts
+"viewer is the owner" in its WHERE clause. Confirming one links the activity
+(`strava_activities.workout_id`), so it is never suggested again, and turns its moving time and
+distance into the workout's own feedback: the trainer sees those values like any other feedback,
+never the activity.
 
 Tests never reach Strava: integration tests stub `fetch` with an in-memory Strava
 (`src/lib/strava/fake-strava.ts`), and the e2e suite starts a second server with fake `STRAVA_*`
