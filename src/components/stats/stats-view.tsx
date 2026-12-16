@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ReadinessChart } from "@/components/stats/readiness-chart";
 import { StatTile } from "@/components/stats/stat-tile";
 import { TypeBreakdown } from "@/components/stats/type-breakdown";
+import { DistanceChart } from "@/components/stats/distance-chart";
 import { LoadChart } from "@/components/stats/load-chart";
 import { WeeklyChart } from "@/components/stats/weekly-chart";
 import { WeightChart } from "@/components/stats/weight-chart";
@@ -13,6 +14,7 @@ import {
   lastWeeksRange,
   loadSpike,
   totalsOf,
+  weeklyDistance,
   weeklyTrainingLoad,
 } from "@/lib/workout-stats";
 
@@ -52,6 +54,7 @@ export async function StatsView({ scope, today }: Props) {
   });
   const load = weeklyTrainingLoad(workouts, range);
   const spike = loadSpike(load);
+  const distance = weeklyDistance(workouts, range);
 
   const thisWeek = stats.weeks[stats.weeks.length - 1];
   const lastFour = totalsOf(stats.weeks.slice(-4));
@@ -87,6 +90,10 @@ export async function StatsView({ scope, today }: Props) {
 
       <div className="bg-card rounded-xl border p-3 sm:p-5">
         <LoadChart weeks={load} currentWeekStart={thisWeek.start} spike={spike} />
+      </div>
+
+      <div className="bg-card rounded-xl border p-3 sm:p-5">
+        <DistanceChart weeks={distance} currentWeekStart={thisWeek.start} />
       </div>
 
       <div className="bg-card rounded-xl border p-3 sm:p-5">

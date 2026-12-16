@@ -1,7 +1,7 @@
 "use client";
 
 import { useOptimistic, useTransition } from "react";
-import { Check, Flame, MessageCircle } from "lucide-react";
+import { Activity, Check, Flame, MessageCircle } from "lucide-react";
 import { setWorkoutDone } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
 import { isAssigned } from "@/lib/calendar/assigned";
@@ -39,7 +39,14 @@ export function WorkoutCard({ workout, onEdit }: Props) {
   const commentsLabel = comments
     ? `${comments.commentCount} comment${comments.commentCount === 1 ? "" : "s"}${comments.unread ? ", unread" : ""}`
     : null;
+  // A matching Strava activity to confirm: only ever present on the owner's
+  // own calendar (the context is empty everywhere else).
+  const stravaMatches = calendar.access === "owner" ? calendar.strava.byWorkout[workout.id] : null;
+  const stravaLabel = stravaMatches?.length
+    ? `Strava activity to confirm${stravaMatches.length > 1 ? ` (${stravaMatches.length})` : ""}`
+    : null;
   const feedbackLabel = [
+    stravaLabel,
     effort !== null && `effort ${effort}`,
     pain && "pain",
     from && `from ${from}`,
@@ -174,6 +181,17 @@ export function WorkoutCard({ workout, onEdit }: Props) {
           </span>
         )}
       </button>
+      {stravaLabel && (
+        <span
+          data-slot="strava-mark"
+          role="img"
+          aria-label={stravaLabel}
+          title={stravaLabel}
+          className="bg-strava text-strava-foreground inline-flex size-3.5 shrink-0 items-center justify-center rounded-sm sm:size-4"
+        >
+          <Activity className="size-2.5 sm:size-3" strokeWidth={3} aria-hidden />
+        </span>
+      )}
       {effort !== null && (
         <span
           data-slot="effort-badge"

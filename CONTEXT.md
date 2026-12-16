@@ -59,7 +59,7 @@ _Avoid_: Completed, finished, checked
 ### Feedback
 
 **Workout feedback**:
-What a user reports about one done workout: effort, actual duration, pain, and a note. Always optional.
+What a user reports about one done workout: effort, actual duration, distance, pain, and a note. Always optional.
 _Avoid_: Log, review, rating
 
 **Effort**:
@@ -95,6 +95,10 @@ _Avoid_: Weight permission, privacy setting
 **Strava activity**:
 An activity imported from Strava; visible only to the user who connected, never to their trainer.
 _Avoid_: Workout (that is planned in this app), Garmin activity (Garmin reaches the app through Strava)
+
+**Strava suggestion**:
+A Strava activity offered on a matching workout (same day, fitting type) in its owner's calendar. The owner confirms it ("Use this"), which marks the workout done and turns the activity's time and distance into their own workout feedback; nothing is marked done automatically, and the trainer only ever sees the resulting feedback.
+_Avoid_: Auto-match, sync, import (that's what brings the Strava activity in)
 
 ## Example dialogue
 

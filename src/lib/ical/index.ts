@@ -5,7 +5,7 @@
  *
  * Privacy rule: an event carries the workout's type, done state, notes and
  * workout structure, and nothing else. Workout feedback (effort, actual
- * duration, pain, feedback note) and daily check-ins never reach a feed,
+ * duration and distance, pain, feedback note) and daily check-ins never reach a feed,
  * which is why `FeedWorkout` picks its fields instead of taking a whole row.
  */
 import { addDays } from "@/lib/plan-dates";

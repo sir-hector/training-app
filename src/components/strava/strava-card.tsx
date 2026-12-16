@@ -1,4 +1,5 @@
 import type { StravaStatus } from "@/lib/strava";
+import { PoweredByStrava } from "./powered-by-strava";
 import { StravaConnectedActions } from "./strava-connected-actions";
 
 /** What `/api/strava/callback` reports back through `?strava=`. */
@@ -84,24 +85,8 @@ export function StravaCard({ status, outcome }: Props) {
             </a>
           </>
         )}
-        <PoweredByStrava />
+        <PoweredByStrava className="self-end" />
       </div>
     </section>
-  );
-}
-
-/** Strava's "Powered by Strava" mark, black on light backgrounds and white on dark. */
-function PoweredByStrava() {
-  return (
-    <picture className="self-end">
-      <source srcSet="/strava/powered-by-strava-white.svg" media="(prefers-color-scheme: dark)" />
-      <img
-        src="/strava/powered-by-strava-black.svg"
-        alt="Powered by Strava"
-        width={365}
-        height={37}
-        className="h-3.5 w-auto"
-      />
-    </picture>
   );
 }

@@ -425,6 +425,7 @@ describe("mark done / tick exercises / feedback", () => {
     await workoutsRepo.setFeedback(B, w.id, {
       effort: 7,
       actualDurationMin: 45,
+      actualDistanceM: 8_000,
       pain: true,
       painLocation: "left knee",
       feedbackNote: "felt heavy",
@@ -434,6 +435,7 @@ describe("mark done / tick exercises / feedback", () => {
       await workoutsRepo.setFeedback(A, w.id, {
         effort: 1,
         actualDurationMin: 5,
+        actualDistanceM: 1,
         pain: false,
         painLocation: null,
         feedbackNote: "trainer wrote this",

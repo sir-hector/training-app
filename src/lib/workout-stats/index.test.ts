@@ -7,7 +7,9 @@ import {
   loadSpike,
   startOfWeekIso,
   totalsOf,
+  weeklyDistance,
   weeklyTrainingLoad,
+  type DistanceWorkout,
   type LoadWeek,
   type LoadWorkout,
   type StatsWorkout,
@@ -304,5 +306,39 @@ describe("loadSpike", () => {
 
   it("honours a custom threshold", () => {
     expect(loadSpike(series(100, 100, 100, 100, 120), { threshold: 1.1 })).not.toBeNull();
+  });
+});
+
+describe("weeklyDistance", () => {
+  const range = { from: "2026-09-28", to: "2026-10-18" }; // 3 weeks
+  const dw = (date: string, actualDistanceM: number | null, done = true): DistanceWorkout => ({
+    date,
+    done,
+    actualDistanceM,
+  });
+
+  it("sums done workouts' distance per week and leaves gaps as null", () => {
+    const weeks = weeklyDistance(
+      [
+        dw("2026-09-28", 10_000),
+        dw("2026-10-04", 5_500), // Sunday, same week
+        dw("2026-10-14", 21_098),
+        dw("2026-10-15", 0), // a zero is a recorded distance, not a gap
+      ],
+      range,
+    );
+    expect(weeks.map((w) => [w.start, w.distanceM, w.workouts])).toEqual([
+      ["2026-09-28", 15_500, 2],
+      ["2026-10-05", null, 0],
+      ["2026-10-12", 21_098, 2],
+    ]);
+  });
+
+  it("ignores undone workouts, missing distances and dates outside the range", () => {
+    const weeks = weeklyDistance(
+      [dw("2026-09-29", 5_000, false), dw("2026-09-30", null), dw("2026-10-19", 9_000)],
+      range,
+    );
+    expect(weeks.every((w) => w.distanceM === null && w.workouts === 0)).toBe(true);
   });
 });

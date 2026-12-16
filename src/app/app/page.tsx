@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { AppNav } from "@/components/app-nav";
-import { CalendarView } from "@/components/calendar/calendar-view";
+import { CalendarView, visibleRange } from "@/components/calendar/calendar-view";
 import { CheckinButton } from "@/components/calendar/checkin-button";
+import type { CalendarScope } from "@/lib/calendar";
 import { checkinsRepo } from "@/lib/checkins-repo";
+import { isStravaEnabled, stravaSuggestions } from "@/lib/strava";
 import { getToday } from "@/lib/today/server";
 
 export default async function AppPage({
@@ -20,8 +22,15 @@ export default async function AppPage({
   // "Today" in the user's timezone (cookie set by TimeZoneSync), not the
   // server's UTC clock, so the highlight and default month are right at midnight.
   const todayIso = await getToday();
-  // Today may be outside the month being viewed.
-  const todaysCheckin = await checkinsRepo.get(userId, todayIso);
+  // One's own calendar needs no lookup: the viewer is the owner.
+  const scope: CalendarScope = { viewerId: userId, ownerId: userId, access: "owner" };
+  const range = visibleRange(params.month, todayIso);
+  const [todaysCheckin, strava] = await Promise.all([
+    // Today may be outside the month being viewed.
+    checkinsRepo.get(userId, todayIso),
+    // Strava suggestions are the owner's alone, so only this page loads them.
+    isStravaEnabled() ? stravaSuggestions.forRange(scope, range.from, range.to) : undefined,
+  ]);
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-5 px-3 py-4 sm:p-8">
@@ -33,11 +42,11 @@ export default async function AppPage({
         </div>
       </header>
       <CalendarView
-        // One's own calendar needs no lookup: the viewer is the owner.
-        scope={{ viewerId: userId, ownerId: userId, access: "owner" }}
+        scope={scope}
         monthParam={params.month}
         todayIso={todayIso}
         basePath="/app"
+        strava={strava}
       />
     </main>
   );

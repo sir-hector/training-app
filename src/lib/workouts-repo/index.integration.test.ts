@@ -390,6 +390,7 @@ describe("workoutsRepo.setExerciseDone", () => {
     const FEEDBACK = {
       effort: 7,
       actualDurationMin: 45,
+      actualDistanceM: 9_870,
       pain: true,
       painLocation: "left knee",
       feedbackNote: "hard but fine",
@@ -505,6 +506,11 @@ describe("workoutsRepo.setExerciseDone", () => {
           workoutsRepo.setFeedback(userA, w.id, { ...EMPTY_FEEDBACK, actualDurationMin: 0 }),
         ),
       ).resolves.toMatch(/workouts_actual_duration_min_range/);
+      await expect(
+        violation(
+          workoutsRepo.setFeedback(userA, w.id, { ...EMPTY_FEEDBACK, actualDistanceM: 1_000_001 }),
+        ),
+      ).resolves.toMatch(/workouts_actual_distance_m_range/);
       expect(await workoutsRepo.findById(userA, w.id)).toMatchObject(EMPTY_FEEDBACK);
     });
   });

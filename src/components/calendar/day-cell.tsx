@@ -6,7 +6,10 @@ import type { GridDay } from "@/lib/calendar-grid";
 import type { ReadinessCheckin } from "@/lib/checkins-repo";
 import { cn } from "@/lib/utils";
 import { useCalendar } from "./calendar-context";
+import type { StravaSuggestion } from "@/lib/strava/suggestions";
 import { CheckinDialog } from "./checkin-dialog";
+import { StravaActivityDialog } from "./strava-activity-dialog";
+import { activityName } from "./strava-suggestions-section";
 import { WorkoutCard } from "./workout-card";
 import { WorkoutDialog, type OptimisticChange } from "./workout-dialog";
 
@@ -30,7 +33,11 @@ type Props = {
 export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
   // Check-ins are the owner's own report: a trainer sees the dot, not the
   // form, and never gets the weight (the readiness read has no such column).
-  const ownCalendar = useCalendar().access === "owner";
+  const calendar = useCalendar();
+  const ownCalendar = calendar.access === "owner";
+  // Strava activities that matched no workout: the owner's alone, and the
+  // context holds none anywhere else.
+  const stravaChips = ownCalendar ? (calendar.strava.unmatched[day.iso] ?? []) : [];
   const editableCheckin = ownCalendar && checkin && "weightKg" in checkin ? checkin : undefined;
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Workout | undefined>(undefined);
@@ -38,6 +45,9 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
   const [session, setSession] = useState(0);
   const [checkinOpen, setCheckinOpen] = useState(false);
   const [checkinSession, setCheckinSession] = useState(0);
+  const [stravaActivity, setStravaActivity] = useState<StravaSuggestion | null>(null);
+  const [stravaOpen, setStravaOpen] = useState(false);
+  const [stravaSession, setStravaSession] = useState(0);
 
   // Optimistic view of this day's workouts. Reverts to the server data
   // (revalidated by the action) once the transition settles.
@@ -118,10 +128,35 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
             </button>
           )}
         </div>
-        {visible.length > 0 && (
+        {(visible.length > 0 || stravaChips.length > 0) && (
           <div className="flex min-w-0 flex-col gap-0.5">
             {visible.map((w) => (
               <WorkoutCard key={w.id} workout={w} onEdit={() => openDialog(w)} />
+            ))}
+            {stravaChips.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                data-slot="strava-chip"
+                aria-label={`Strava: ${activityName(a)}. Add as done workout`}
+                title={`Strava: ${activityName(a)}`}
+                // Don't let the click bubble to the cell (which adds a workout).
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setStravaActivity(a);
+                  setStravaSession((n) => n + 1);
+                  setStravaOpen(true);
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-ring/60 flex min-w-0 items-center gap-1 rounded-md border border-dashed px-0.5 py-0.5 text-left text-[0.65rem] leading-tight outline-none focus-visible:ring-2 sm:px-1 sm:text-xs"
+              >
+                <span className="bg-strava size-1.5 shrink-0 rounded-full" aria-hidden />
+                <span className="min-w-0 truncate">
+                  {/* Phone cells are ~46px wide: the name alone there. */}
+                  <span className="hidden sm:inline">Strava: </span>
+                  {activityName(a)}
+                </span>
+              </button>
             ))}
           </div>
         )}
@@ -136,6 +171,14 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
         onOpenChange={setOpen}
         onOptimistic={applyOptimistic}
       />
+      {stravaActivity && (
+        <StravaActivityDialog
+          key={`${stravaActivity.id}-${stravaSession}`}
+          activity={stravaActivity}
+          open={stravaOpen}
+          onOpenChange={setStravaOpen}
+        />
+      )}
       {editableCheckin && (
         <CheckinDialog
           key={`checkin-${checkinSession}`}

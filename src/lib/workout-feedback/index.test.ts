@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   EFFORT_VALUES,
   EMPTY_FEEDBACK,
+  formatDistanceKm,
+  formatKm,
   hasFeedback,
   parseFeedbackForm,
   trainingLoad,
@@ -20,6 +22,7 @@ describe("workoutFeedbackSchema", () => {
       workoutFeedbackSchema.parse({
         effort: 7,
         actualDurationMin: 45,
+        actualDistanceM: 10_000,
         pain: true,
         painLocation: " left knee ",
         feedbackNote: "felt heavy",
@@ -27,6 +30,7 @@ describe("workoutFeedbackSchema", () => {
     ).toEqual({
       effort: 7,
       actualDurationMin: 45,
+      actualDistanceM: 10_000,
       pain: true,
       painLocation: "left knee",
       feedbackNote: "felt heavy",
@@ -50,6 +54,15 @@ describe("workoutFeedbackSchema", () => {
     );
   });
 
+  it("takes distance in metres, 0 to 1000 km", () => {
+    expect(workoutFeedbackSchema.parse({ actualDistanceM: 0 }).actualDistanceM).toBe(0);
+    expect(workoutFeedbackSchema.parse({ actualDistanceM: 1_000_000 }).actualDistanceM).toBe(
+      1_000_000,
+    );
+    expect(workoutFeedbackSchema.safeParse({ actualDistanceM: -1 }).success).toBe(false);
+    expect(workoutFeedbackSchema.safeParse({ actualDistanceM: 1_000_001 }).success).toBe(false);
+  });
+
   it("lists every effort value once", () => {
     expect(EFFORT_VALUES).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
@@ -61,6 +74,7 @@ describe("parseFeedbackForm", () => {
       form({
         effort: "8",
         actualDurationMin: "60",
+        actualDistanceKm: "12.34",
         pain: "true",
         painLocation: "right calf",
         feedbackNote: " tough ",
@@ -71,6 +85,7 @@ describe("parseFeedbackForm", () => {
       data: {
         effort: 8,
         actualDurationMin: 60,
+        actualDistanceM: 12_340,
         pain: true,
         painLocation: "right calf",
         feedbackNote: "tough",
@@ -82,7 +97,13 @@ describe("parseFeedbackForm", () => {
     expect(parseFeedbackForm(form({}))).toEqual({ ok: true, data: EMPTY_FEEDBACK });
     expect(
       parseFeedbackForm(
-        form({ effort: "", actualDurationMin: "", painLocation: "", feedbackNote: "  " }),
+        form({
+          effort: "",
+          actualDurationMin: "",
+          actualDistanceKm: " ",
+          painLocation: "",
+          feedbackNote: "  ",
+        }),
       ),
     ).toEqual({ ok: true, data: EMPTY_FEEDBACK });
   });
@@ -90,6 +111,21 @@ describe("parseFeedbackForm", () => {
   it("treats an absent switch as pain off and drops the location", () => {
     const parsed = parseFeedbackForm(form({ painLocation: "knee" }));
     expect(parsed).toEqual({ ok: true, data: EMPTY_FEEDBACK });
+  });
+
+  it("reads distance in km, with a comma or a dot, to whole metres", () => {
+    const km = (v: string) => {
+      const parsed = parseFeedbackForm(form({ actualDistanceKm: v }));
+      return parsed.ok ? parsed.data.actualDistanceM : parsed.fieldErrors.actualDistanceM;
+    };
+    expect(km("10")).toBe(10_000);
+    expect(km("10,5")).toBe(10_500);
+    expect(km("0.0004")).toBe(0);
+    expect(km("21.0975")).toBe(21_098);
+    expect(km("1000")).toBe(1_000_000);
+    expect(km("1000.1")).toMatch(/between 0 and 1000 km/);
+    expect(km("-3")).toMatch(/between 0 and 1000 km/);
+    expect(km("ten")).toMatch(/between 0 and 1000 km/);
   });
 
   it("reports the first error per field", () => {
@@ -108,11 +144,22 @@ describe("hasFeedback / trainingLoad", () => {
     expect(hasFeedback({ ...EMPTY_FEEDBACK, effort: 3 })).toBe(true);
     expect(hasFeedback({ ...EMPTY_FEEDBACK, pain: true })).toBe(true);
     expect(hasFeedback({ ...EMPTY_FEEDBACK, feedbackNote: "x" })).toBe(true);
+    expect(hasFeedback({ ...EMPTY_FEEDBACK, actualDistanceM: 5000 })).toBe(true);
   });
 
   it("is effort × duration, or null unless both are reported", () => {
     expect(trainingLoad({ effort: 7, actualDurationMin: 45 })).toBe(315);
     expect(trainingLoad({ effort: 7, actualDurationMin: null })).toBeNull();
     expect(trainingLoad({ effort: null, actualDurationMin: 45 })).toBeNull();
+  });
+});
+
+describe("formatDistanceKm", () => {
+  it("shows kilometres with at most two decimals", () => {
+    expect(formatDistanceKm(10_000)).toBe("10 km");
+    expect(formatDistanceKm(10_543)).toBe("10.54 km");
+    expect(formatDistanceKm(21_098)).toBe("21.1 km");
+    expect(formatDistanceKm(0)).toBe("0 km");
+    expect(formatKm(5_250)).toBe("5.25");
   });
 });

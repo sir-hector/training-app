@@ -92,6 +92,13 @@
       "when": 1797350790328,
       "tag": "0012_strava",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797412346398,
+      "tag": "0013_strava_suggestions",
+      "breakpoints": true
     }
   ]
 }

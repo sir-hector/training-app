@@ -169,6 +169,7 @@ describe("feedForToken", () => {
     await workoutsRepo.setFeedback(userC, w.id, {
       effort: 9,
       actualDurationMin: 123,
+      actualDistanceM: 54_321,
       pain: true,
       painLocation: "SECRET-KNEE",
       feedbackNote: "SECRET-NOTE",
@@ -179,6 +180,7 @@ describe("feedForToken", () => {
     expect(ics).toContain("Plan note");
     expect(ics).not.toContain("SECRET");
     expect(ics).not.toContain("123");
+    expect(ics).not.toContain("54321");
   });
 
   it("returns null for an unknown token", async () => {
