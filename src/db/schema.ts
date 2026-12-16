@@ -125,6 +125,8 @@ export const workouts = pgTable(
     effort: integer("effort"),
     /** How long it actually took, in minutes. */
     actualDurationMin: integer("actual_duration_min"),
+    /** How far it went, in metres; entered in km, or taken from a Strava suggestion. */
+    actualDistanceM: integer("actual_distance_m"),
     pain: boolean("pain").notNull().default(false),
     painLocation: text("pain_location"),
     feedbackNote: text("feedback_note"),
@@ -144,6 +146,10 @@ export const workouts = pgTable(
     check(
       "workouts_actual_duration_min_range",
       sql`${t.actualDurationMin} between ${sql.raw(String(FEEDBACK_LIMITS.durationMin.min))} and ${sql.raw(String(FEEDBACK_LIMITS.durationMin.max))}`,
+    ),
+    check(
+      "workouts_actual_distance_m_range",
+      sql`${t.actualDistanceM} between ${sql.raw(String(FEEDBACK_LIMITS.distanceM.min))} and ${sql.raw(String(FEEDBACK_LIMITS.distanceM.max))}`,
     ),
   ],
 );
@@ -473,12 +479,21 @@ export const stravaActivities = pgTable(
     distanceM: integer("distance_m").notNull(),
     movingTimeS: integer("moving_time_s").notNull(),
     elapsedTimeS: integer("elapsed_time_s").notNull(),
+    /**
+     * The workout the user confirmed this activity as ("Use this", or "Add
+     * as done workout"), so it is never suggested again. One activity per
+     * workout; null again if the workout is deleted.
+     */
+    workoutId: uuid("workout_id").references(() => workouts.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
-  (t) => [index("strava_activities_user_id_start_date_local_idx").on(t.userId, t.startDateLocal)],
+  (t) => [
+    index("strava_activities_user_id_start_date_local_idx").on(t.userId, t.startDateLocal),
+    uniqueIndex("strava_activities_workout_id_idx").on(t.workoutId),
+  ],
 );
 
 export type StravaConnection = typeof stravaConnections.$inferSelect;

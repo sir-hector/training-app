@@ -11,6 +11,8 @@ export const FEEDBACK_LIMITS = {
   effort: { min: 1, max: 10 },
   /** Actual duration in minutes, at most a day. */
   durationMin: { min: 1, max: 1440 },
+  /** Actual distance in metres, at most 1000 km. Entered in km in the form. */
+  distanceM: { min: 0, max: 1_000_000 },
   painLocation: { max: 200 },
   note: { max: 2000 },
 } as const;
