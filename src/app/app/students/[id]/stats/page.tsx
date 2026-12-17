@@ -7,7 +7,7 @@ import { getToday } from "@/lib/today/server";
 import { studentCalendar } from "../student-calendar";
 
 export const metadata: Metadata = {
-  title: "Student stats · Training App",
+  title: "Student stats",
 };
 
 /** A trainer's read-only view of a student's stats; body weight only if the student shares it. */

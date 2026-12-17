@@ -6,6 +6,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { getToday } from "@/lib/today/server";
 import { AppNav } from "@/components/app-nav";
+import { HomeLogo } from "@/components/brand/logo";
 import { ApplyPlanDialog } from "@/components/plans/apply-plan-dialog";
 import { PlanGrid } from "@/components/plans/plan-grid";
 import { PlanSettings } from "@/components/plans/plan-settings";
@@ -14,7 +15,7 @@ import { displayName } from "@/lib/display-name";
 import { plansRepo } from "@/lib/plans-repo";
 
 export const metadata: Metadata = {
-  title: "Plan · Training App",
+  title: "Plan",
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -41,13 +42,16 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-5 px-3 py-4 sm:p-8">
       <header className="flex items-center justify-between gap-2">
-        <Link
-          href="/app/plans"
-          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
-        >
-          <ChevronLeft className="size-4" aria-hidden />
-          All plans
-        </Link>
+        <div className="flex min-w-0 items-center gap-3">
+          <HomeLogo />
+          <Link
+            href="/app/plans"
+            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
+          >
+            <ChevronLeft className="size-4" aria-hidden />
+            All plans
+          </Link>
+        </div>
         <AppNav current="plans" userId={session.user.id} />
       </header>
 

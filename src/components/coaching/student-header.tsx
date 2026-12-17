@@ -3,6 +3,7 @@ import { ArrowLeft, CalendarDays, ChartColumn, type LucideIcon } from "lucide-re
 import { AppNav } from "@/components/app-nav";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { HomeLogo } from "@/components/brand/logo";
 
 type Tab = "calendar" | "stats";
 
@@ -46,9 +47,12 @@ export function StudentHeader({ name, basePath, current, viewerId }: Props) {
         </Link>
       </div>
       <header className="flex items-center justify-between gap-2">
-        <h1 className="font-heading min-w-0 truncate text-2xl font-bold tracking-tight sm:text-3xl">
-          {name}
-        </h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <HomeLogo />
+          <h1 className="font-heading min-w-0 truncate text-2xl font-bold tracking-tight sm:text-3xl">
+            {name}
+          </h1>
+        </div>
         <AppNav current="students" userId={viewerId} />
       </header>
       <nav className="flex items-center gap-1.5 sm:gap-2" aria-label={`${name}'s pages`}>

@@ -7,6 +7,7 @@ import type { CalendarScope } from "@/lib/calendar";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { isStravaEnabled, stravaSuggestions } from "@/lib/strava";
 import { getToday } from "@/lib/today/server";
+import { HomeLogo } from "@/components/brand/logo";
 
 export default async function AppPage({
   searchParams,
@@ -35,7 +36,12 @@ export default async function AppPage({
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-5 px-3 py-4 sm:p-8">
       <header className="flex items-center justify-between gap-2">
-        <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Training</h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <HomeLogo />
+          <h1 className="font-heading truncate text-2xl font-bold tracking-tight sm:text-3xl">
+            Training
+          </h1>
+        </div>
         <div className="flex items-center gap-1.5 sm:gap-2">
           <CheckinButton today={todayIso} todaysCheckin={todaysCheckin} />
           <AppNav current="calendar" userId={userId} />
