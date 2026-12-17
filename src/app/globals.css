@@ -55,8 +55,9 @@
 
 :root {
   /*
-   * Palette: warm paper + ink, with a running-track orange as the single
-   * brand accent (today, focus). Workout type colors live in
+   * Palette: warm paper + navy ink, with the logo's running-track tartan
+   * (#d9432a) as the single brand accent (today, focus). Navy and tartan
+   * match the logo (see docs/brand). Workout type colors live in
    * src/lib/workout-types. Neutrals carry a slight warm hue (~70) so the
    * page doesn't read as stock grey shadcn.
    */
@@ -66,21 +67,21 @@
   --card-foreground: oklch(0.2 0.02 265);
   --popover: oklch(0.998 0.003 75);
   --popover-foreground: oklch(0.2 0.02 265);
-  --primary: oklch(0.26 0.035 265);
+  --primary: oklch(0.259 0.059 272);
   --primary-foreground: oklch(0.985 0.006 75);
   --secondary: oklch(0.95 0.01 75);
-  --secondary-foreground: oklch(0.26 0.035 265);
+  --secondary-foreground: oklch(0.259 0.059 272);
   --muted: oklch(0.955 0.01 75);
   --muted-foreground: oklch(0.52 0.02 265);
   --accent: oklch(0.95 0.012 75);
-  --accent-foreground: oklch(0.26 0.035 265);
+  --accent-foreground: oklch(0.259 0.059 272);
   --destructive: oklch(0.577 0.215 27);
   --border: oklch(0.905 0.012 75);
   --input: oklch(0.88 0.014 75);
-  --ring: oklch(0.66 0.18 42);
-  --brand: oklch(0.66 0.19 42);
+  --ring: oklch(0.596 0.191 32);
+  --brand: oklch(0.596 0.191 32);
   --brand-foreground: oklch(0.99 0.005 75);
-  --chart-1: oklch(0.66 0.19 42);
+  --chart-1: oklch(0.596 0.191 32);
   --chart-2: oklch(0.6 0.12 175);
   --chart-3: oklch(0.55 0.15 265);
   --chart-4: oklch(0.75 0.15 85);
@@ -88,12 +89,12 @@
   --radius: 0.625rem;
   --sidebar: oklch(0.97 0.008 75);
   --sidebar-foreground: oklch(0.2 0.02 265);
-  --sidebar-primary: oklch(0.26 0.035 265);
+  --sidebar-primary: oklch(0.259 0.059 272);
   --sidebar-primary-foreground: oklch(0.985 0.006 75);
   --sidebar-accent: oklch(0.95 0.012 75);
   --sidebar-accent-foreground: oklch(0.26 0.035 265);
   --sidebar-border: oklch(0.905 0.012 75);
-  --sidebar-ring: oklch(0.66 0.18 42);
+  --sidebar-ring: oklch(0.596 0.191 32);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -115,17 +116,17 @@
     --destructive: oklch(0.68 0.19 24);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.72 0.17 45);
-    --brand: oklch(0.72 0.17 45);
+    --ring: oklch(0.683 0.17 33);
+    --brand: oklch(0.683 0.17 33);
     --brand-foreground: oklch(0.18 0.02 265);
     --sidebar: oklch(0.205 0.018 265);
     --sidebar-foreground: oklch(0.95 0.008 75);
-    --sidebar-primary: oklch(0.72 0.17 45);
+    --sidebar-primary: oklch(0.683 0.17 33);
     --sidebar-primary-foreground: oklch(0.18 0.02 265);
     --sidebar-accent: oklch(0.27 0.02 265);
     --sidebar-accent-foreground: oklch(0.95 0.008 75);
     --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.72 0.17 45);
+    --sidebar-ring: oklch(0.683 0.17 33);
   }
 }
 
