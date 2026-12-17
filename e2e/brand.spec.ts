@@ -16,7 +16,7 @@ test("the icons and the manifest are served", async ({ request }) => {
     expect(res.headers()["content-type"], path).toContain(type);
   }
   const manifest = await (await request.get("/manifest.webmanifest")).json();
-  expect(manifest.name).toBe("Training App");
+  expect(manifest.name).toBe("Inlane");
   expect(manifest.icons.map((i: { src: string }) => i.src)).toContain("/icons/icon-512.png");
 });
 
@@ -24,7 +24,7 @@ test("the landing page shows the logo", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Training App" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inlane" })).toBeVisible();
   await expect(page.locator("main svg").first()).toBeVisible();
   await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute("href", /favicon|icon/);
   await context.close();
@@ -32,7 +32,7 @@ test("the landing page shows the logo", async ({ browser, baseURL }) => {
 
 test("the logo leads every app header home to the calendar", async ({ page }) => {
   await page.goto("/app/settings");
-  await page.getByRole("link", { name: "Training App: calendar" }).click();
+  await page.getByRole("link", { name: "Inlane: calendar" }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByRole("heading", { name: "Training", exact: true })).toBeVisible();
 });
@@ -51,7 +51,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const page = await context.newPage();
     for (const path of APP_PAGES) {
       await page.goto(path);
-      await expect(page.getByRole("link", { name: "Training App: calendar" }), path).toBeVisible();
+      await expect(page.getByRole("link", { name: "Inlane: calendar" }), path).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );

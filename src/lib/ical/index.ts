@@ -108,7 +108,7 @@ export function writeCalendar(name: string, events: readonly FeedEvent[]): strin
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Training App//Calendar feed//EN",
+    "PRODID:-//Inlane//Calendar feed//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeText(name)}`,
