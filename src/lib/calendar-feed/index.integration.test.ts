@@ -178,9 +178,18 @@ describe("feedForToken", () => {
     const ics = await feedForToken(await calendarFeedsRepo.create(userC), { host, now });
     expect(ics).toContain("SUMMARY:✓ Run\r\n");
     expect(ics).toContain("Plan note");
+    // Look for leaks in what the feed writes about workouts (SUMMARY,
+    // DESCRIPTION), unfolded: UIDs are random UUIDs and DTSTAMPs real
+    // timestamps, either of which can contain "123" by chance.
+    const content = ics!
+      .replace(/\r\n[ \t]/g, "")
+      .split("\r\n")
+      .filter((line) => /^(SUMMARY|DESCRIPTION)[:;]/.test(line))
+      .join("\n");
+    expect(content).toContain("Plan note");
     expect(ics).not.toContain("SECRET");
-    expect(ics).not.toContain("123");
-    expect(ics).not.toContain("54321");
+    expect(content).not.toContain("123");
+    expect(content).not.toContain("54321");
   });
 
   it("returns null for an unknown token", async () => {

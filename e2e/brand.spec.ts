@@ -32,7 +32,7 @@ test("the landing page shows the logo", async ({ browser, baseURL }) => {
 
 test("the logo leads every app header home to the calendar", async ({ page }) => {
   await page.goto("/app/settings");
-  await page.getByRole("link", { name: "Inlane: calendar" }).click();
+  await page.getByRole("link", { name: "Inlane home" }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expect(page.getByRole("heading", { name: "Training", exact: true })).toBeVisible();
 });
@@ -51,7 +51,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const page = await context.newPage();
     for (const path of APP_PAGES) {
       await page.goto(path);
-      await expect(page.getByRole("link", { name: "Inlane: calendar" }), path).toBeVisible();
+      await expect(page.getByRole("link", { name: "Inlane home" }), path).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
