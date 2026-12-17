@@ -149,10 +149,21 @@ test("on a phone, tapping a card opens the workout and doesn't mark it done", as
     await editDialog.getByRole("button", { name: "Cancel" }).click();
     await expect(editDialog).toBeHidden();
   }
-  // Still planned; screen readers keep the toggle, the marker is visual only.
+  // Still planned; screen readers keep the toggle.
   await expect(cell.getByRole("checkbox", { name: "Mark Run as done" })).toHaveAttribute(
     "aria-checked",
     "false",
+  );
+
+  // Marked done in the dialog, the card's marker shows it (mouse or touch).
+  await card.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await editDialog.getByRole("button", { name: "Mark as done" }).click();
+  await expect(editDialog.getByText(/^Done on /)).toBeVisible();
+  await editDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(editDialog).toBeHidden();
+  await expect(cell.getByRole("checkbox", { name: "Mark Run as not done" })).toHaveAttribute(
+    "aria-checked",
+    "true",
   );
   await expect(card.locator("[data-slot=done-marker]")).toBeVisible();
 });
