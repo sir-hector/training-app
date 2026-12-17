@@ -12,9 +12,9 @@ import {
 config({ path: [".env.local", ".env"], quiet: true });
 
 // Far from "now" and from the other specs' months so the grid is stable.
-// Sepember 2033: the grid runs Mon 29 Aug – Sun 9 Oct.
+// September 2033: the grid runs Mon 29 Aug – Sun 9 Oct.
 const MONTH = "2033-09";
-const HEADING = "Sepember 2033";
+const HEADING = "September 2033";
 
 test.beforeEach(async () => {
   await clearTestCoaching();
@@ -95,7 +95,7 @@ test("repeat a workout every week for 4 weeks; editing one copy leaves the other
 });
 
 test("copy a week to the next week: planned copies on the same weekdays", async ({ page }) => {
-  // Mon 5 and Wed 7 Sepember, both done with feedback.
+  // Mon 5 and Wed 7 September, both done with feedback.
   await seedWorkout(E2E_USER_ID, E2E_USER_ID, "2033-09-05", "run");
   await seedWorkout(E2E_USER_ID, E2E_USER_ID, "2033-09-07", "gym");
 
