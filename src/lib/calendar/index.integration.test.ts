@@ -448,8 +448,9 @@ describe("mark done / tick exercises / feedback", () => {
   });
 
   it("trainer: no — calendarWorkouts offers no way to do it at all", () => {
+    // `move` changes the date only (see the moveWorkout tests).
     const keys = Object.keys(calendarWorkouts).sort();
-    expect(keys).toEqual(["canEdit", "create", "delete", "list", "update"]);
+    expect(keys).toEqual(["canEdit", "create", "delete", "list", "move", "update"]);
   });
 
   it("student: yes, on assigned workouts too", async () => {
