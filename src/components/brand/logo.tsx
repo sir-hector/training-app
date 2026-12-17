@@ -45,12 +45,15 @@ export function LogoMark({ className, label }: { className?: string; label?: str
   );
 }
 
-/** The logo at the start of every app header, linking home to the calendar. */
+/**
+ * The logo at the start of every app header, linking home to the calendar.
+ * Its name avoids the word "Calendar": the nav has a "Calendar" link too.
+ */
 export function HomeLogo() {
   return (
     <Link
       href="/app"
-      aria-label={`${APP_NAME}: calendar`}
+      aria-label={`${APP_NAME} home`}
       title={APP_NAME}
       className="text-primary focus-visible:ring-ring/50 shrink-0 rounded-md outline-none focus-visible:ring-3"
     >
