@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /** The app's name, wherever it is written out. */
-export const APP_NAME = "Training App";
+export const APP_NAME = "Inlane";
 
 /**
  * The logo: a running track with you on it (the brand dot). The track takes

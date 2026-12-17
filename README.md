@@ -3,13 +3,13 @@
   <img src="docs/brand/logo-mark.svg" alt="" width="72" height="72">
 </picture>
 
-# Training App
+# Inlane
 
 [![CI](https://github.com/sir-hector/training-app/actions/workflows/ci.yml/badge.svg)](https://github.com/sir-hector/training-app/actions/workflows/ci.yml)
 [![Deploy](https://github.com/sir-hector/training-app/actions/workflows/deploy.yml/badge.svg)](https://github.com/sir-hector/training-app/actions/workflows/deploy.yml)
 [![E2E on Neon branch](https://github.com/sir-hector/training-app/actions/workflows/neon-branch.yml/badge.svg)](https://github.com/sir-hector/training-app/actions/workflows/neon-branch.yml)
 
-A private, calendar-based training planner. Plan workouts on a month grid, tick them off as you do them, and check your plan from any device.
+Inlane is a private, calendar-based training planner. Plan workouts on a month grid, tick them off as you do them, and check your plan from any device.
 
 **Try it live: [training-app-hector.fly.dev](https://training-app-hector.fly.dev)** (sign in with Google; your calendar is private to your account).
 

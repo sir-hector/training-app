@@ -1,4 +1,4 @@
-# PRD — Training App (v1)
+# PRD — Inlane (v1, written as "Training App")
 
 ## Problem Statement
 

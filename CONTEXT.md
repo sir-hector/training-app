@@ -1,4 +1,4 @@
-# Training App
+# Inlane
 
 A calendar-based training planner. Each user plans and tracks their own training; a user may also coach a small number of other users.
 
