@@ -35,6 +35,7 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { useWorkoutFields, WorkoutFields } from "@/components/workout-form/workout-fields";
 import { useCalendar } from "./calendar-context";
+import { RepeatWeeklyField } from "./repeat-weekly-field";
 import { WorkoutCommentsSection } from "./workout-comments-section";
 import { StravaSuggestionsSection } from "./strava-suggestions-section";
 import { WorkoutFeedbackSection } from "./workout-feedback-section";
@@ -95,6 +96,8 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
   const fields = useWorkoutFields(
     workout ? { type: workout.type, structure: workout.structure } : undefined,
   );
+  // The date as the form has it, for "Repeat weekly" (edit mode can change it).
+  const [date, setDate] = useState(workout?.date ?? dateIso);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, startDelete] = useTransition();
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -381,6 +384,7 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                     type="date"
                     required
                     defaultValue={workout.date}
+                    onChange={(e) => setDate(e.target.value)}
                     aria-invalid={!!errors?.date}
                     readOnly={readOnly}
                     className="border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm outline-none focus-visible:ring-3"
@@ -398,6 +402,15 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
                 disabled={busy}
                 readOnly={readOnly}
               />
+
+              {!readOnly && (
+                <RepeatWeeklyField
+                  date={date}
+                  includesWorkout={!editing}
+                  error={errors?.repeatUntil}
+                  disabled={busy}
+                />
+              )}
             </FieldGroup>
 
             {state.status === "error" && !errors && (

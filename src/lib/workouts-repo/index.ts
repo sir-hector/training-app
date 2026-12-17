@@ -2,7 +2,7 @@ import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { workouts, type Workout } from "@/db/schema";
 import type { WorkoutFeedback } from "@/lib/workout-feedback";
-import type { WorkoutStructure } from "@/lib/workout-structure";
+import { withoutExerciseDone, type WorkoutStructure } from "@/lib/workout-structure";
 import type { WorkoutType } from "@/lib/workout-types";
 
 export type { Workout };
@@ -25,6 +25,15 @@ export type CreateWorkoutInput = {
   notes?: string | null;
   /** Validate with `workout-structure` before calling. */
   structure?: WorkoutStructure | null;
+};
+
+/** Every editable field of a workout, for an update that also repeats it. */
+export type WorkoutFields = {
+  /** "YYYY-MM-DD" */
+  date: string;
+  type: WorkoutType;
+  notes: string | null;
+  structure: WorkoutStructure | null;
 };
 
 /**
@@ -78,6 +87,93 @@ export const workoutsRepo = {
       })
       .returning();
     return row;
+  },
+
+  /**
+   * Insert several workouts in one statement, so they are all written or
+   * none is. Returns them in input order; an empty list writes nothing.
+   */
+  async createMany(userId: string, inputs: readonly CreateWorkoutInput[]): Promise<Workout[]> {
+    if (inputs.length === 0) return [];
+    return db
+      .insert(workouts)
+      .values(
+        inputs.map((input) => ({
+          userId,
+          createdBy: input.createdBy,
+          date: input.date,
+          type: input.type,
+          notes: normalizeNotes(input.notes),
+          structure: input.structure ?? null,
+        })),
+      )
+      .returning();
+  },
+
+  /**
+   * Save `fields` on a workout and add `weeks` weekly copies of the saved
+   * workout after its date, created by `createdBy`, in one `db.batch`
+   * (one transaction). The copies are inserted by `INSERT … SELECT` from
+   * the same `user_id = userId AND id = id [AND created_by]` match as the
+   * update, so when the update matches no row (not this user's workout, or
+   * outside `scope`) nothing is written at all and this returns null.
+   *
+   * A copy is a fresh planned workout: same type, notes and structure with
+   * exercise ticks cleared, never done, no feedback.
+   */
+  async updateAndRepeat(
+    userId: string,
+    id: string,
+    fields: WorkoutFields,
+    weeks: number,
+    createdBy: string,
+    scope: WorkoutScope = {},
+  ): Promise<{ workout: Workout; copies: number } | null> {
+    if (!Number.isInteger(weeks) || weeks < 1) {
+      throw new RangeError(`weeks must be a positive integer, got ${weeks}`);
+    }
+    const notes = normalizeNotes(fields.notes);
+    const structure = fields.structure
+      ? JSON.stringify(withoutExerciseDone(fields.structure))
+      : null;
+    const [updated, copies] = await db.batch([
+      db
+        .update(workouts)
+        .set({ date: fields.date, type: fields.type, notes, structure: fields.structure })
+        .where(matches(userId, id, scope))
+        .returning(),
+      db
+        .insert(workouts)
+        .select(
+          db
+            .select({
+              // Same keys, same order as the table definition.
+              id: sql`gen_random_uuid()`.as("id"),
+              userId: workouts.userId,
+              createdBy: sql`${createdBy}::text`.as("created_by"),
+              date: sql`${fields.date}::date + copy_week.n * 7`.as("date"),
+              type: sql`${fields.type}::workout_type`.as("type"),
+              notes: sql`${notes}::text`.as("notes"),
+              structure: sql`${structure}::jsonb`.as("structure"),
+              done: sql`false`.as("done"),
+              completedAt: sql`null::timestamptz`.as("completed_at"),
+              effort: sql`null::integer`.as("effort"),
+              actualDurationMin: sql`null::integer`.as("actual_duration_min"),
+              actualDistanceM: sql`null::integer`.as("actual_distance_m"),
+              pain: sql`false`.as("pain"),
+              painLocation: sql`null::text`.as("pain_location"),
+              feedbackNote: sql`null::text`.as("feedback_note"),
+              createdAt: sql`now()`.as("created_at"),
+              updatedAt: sql`now()`.as("updated_at"),
+            })
+            .from(workouts)
+            .crossJoin(sql`generate_series(1, ${weeks}::integer) as copy_week(n)`)
+            .where(matches(userId, id, scope)),
+        )
+        .returning({ id: workouts.id }),
+    ]);
+    const workout = updated[0];
+    return workout ? { workout, copies: copies.length } : null;
   },
 
   /**
