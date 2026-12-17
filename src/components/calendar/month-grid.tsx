@@ -1,7 +1,10 @@
+"use client";
+
 import type { DailyCheckin, Workout } from "@/db/schema";
 import { WEEKDAYS, type MonthGrid as MonthGridData } from "@/lib/calendar-grid";
 import type { ReadinessCheckin } from "@/lib/checkins-repo";
 import { DayCell } from "./day-cell";
+import { MoveStatusMessage, useWorkoutMoves, WorkoutDragProvider } from "./workout-drag";
 
 type Props = {
   grid: MonthGridData;
@@ -14,8 +17,11 @@ type Props = {
 };
 
 export function MonthGrid({ grid, todayIso, workouts, checkins }: Props) {
+  // Dragging a card to another day moves it here at once (see `workout-drag`).
+  const { visible, move, status } = useWorkoutMoves(workouts);
+  const days = grid.weeks.flat();
   const byDay = new Map<string, Workout[]>();
-  for (const w of workouts) {
+  for (const w of visible) {
     const list = byDay.get(w.date);
     if (list) list.push(w);
     else byDay.set(w.date, [w]);
@@ -23,33 +29,36 @@ export function MonthGrid({ grid, todayIso, workouts, checkins }: Props) {
   const checkinByDay = new Map(checkins.map((c) => [c.date, c]));
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="grid grid-cols-7 gap-1" aria-hidden>
-        {WEEKDAYS.map((d) => (
-          <div
-            key={d}
-            className="text-muted-foreground py-1 text-center text-[0.7rem] font-medium tracking-wide uppercase"
-          >
-            {d}
-          </div>
-        ))}
+    <WorkoutDragProvider days={days.map((d) => d.iso)} onMove={move}>
+      <div className="flex flex-col gap-1">
+        <MoveStatusMessage status={status} />
+        <div className="grid grid-cols-7 gap-1" aria-hidden>
+          {WEEKDAYS.map((d) => (
+            <div
+              key={d}
+              className="text-muted-foreground py-1 text-center text-[0.7rem] font-medium tracking-wide uppercase"
+            >
+              {d}
+            </div>
+          ))}
+        </div>
+        <div
+          role="grid"
+          aria-label={`${grid.year}-${String(grid.month).padStart(2, "0")}`}
+          className="grid grid-cols-7 gap-1"
+        >
+          {days.map((day) => (
+            <DayCell
+              key={day.iso}
+              day={day}
+              isToday={day.iso === todayIso}
+              todayIso={todayIso}
+              workouts={byDay.get(day.iso) ?? []}
+              checkin={checkinByDay.get(day.iso)}
+            />
+          ))}
+        </div>
       </div>
-      <div
-        role="grid"
-        aria-label={`${grid.year}-${String(grid.month).padStart(2, "0")}`}
-        className="grid grid-cols-7 gap-1"
-      >
-        {grid.weeks.flat().map((day) => (
-          <DayCell
-            key={day.iso}
-            day={day}
-            isToday={day.iso === todayIso}
-            todayIso={todayIso}
-            workouts={byDay.get(day.iso) ?? []}
-            checkin={checkinByDay.get(day.iso)}
-          />
-        ))}
-      </div>
-    </div>
+    </WorkoutDragProvider>
   );
 }
