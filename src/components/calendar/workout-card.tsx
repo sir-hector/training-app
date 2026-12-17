@@ -107,6 +107,11 @@ export function WorkoutCard({ workout, onEdit }: Props) {
           onKeyDown={(e) => e.stopPropagation()}
           className={cn(
             "focus-visible:ring-ring/60 relative grid size-3.5 shrink-0 place-items-center rounded-full border border-current outline-none focus-visible:ring-2 sm:size-4",
+            // Phones: a card is about as wide as this circle, so a tap meant to
+            // open the workout kept marking it done. Below `sm` the toggle is
+            // for screen readers only, the card opens on tap, and marking done
+            // happens in the dialog. The marker below shows the state instead.
+            "max-sm:sr-only",
             // Enlarge the hit area beyond the visual circle for touch.
             "after:absolute after:-inset-1.5 after:content-['']",
             // Mouse/trackpad: sit on the right and appear on hover or focus.
@@ -133,25 +138,29 @@ export function WorkoutCard({ workout, onEdit }: Props) {
             </>
           )}
         </button>
-      ) : (
-        // A trainer sees the state but can't change it: no control, just a marker.
-        <span
-          role="img"
-          aria-label={done ? `${meta.label} done` : `${meta.label} planned`}
-          className={cn(
-            "grid size-3.5 shrink-0 place-items-center rounded-full border border-current sm:size-4",
-            // Mirror the owner's toggle: on the right with a mouse, hidden until done.
-            "pointer-fine:order-last",
-            done ? "bg-current" : "pointer-fine:hidden",
-          )}
-        >
-          {done ? (
-            <Check className="text-background size-2.5 sm:size-3" strokeWidth={3} aria-hidden />
-          ) : (
-            <Icon className="size-2 sm:size-2.5 pointer-fine:hidden" aria-hidden />
-          )}
-        </span>
-      )}
+      ) : null}
+      {/* A trainer sees the state but can't change it: no control, just a
+          marker. The owner sees the same marker on phones, where the toggle
+          above is screen-reader only (and the marker is hidden from them). */}
+      <span
+        data-slot="done-marker"
+        role={canToggle ? undefined : "img"}
+        aria-hidden={canToggle || undefined}
+        aria-label={canToggle ? undefined : done ? `${meta.label} done` : `${meta.label} planned`}
+        className={cn(
+          "grid size-3.5 shrink-0 place-items-center rounded-full border border-current sm:size-4",
+          // Mirror the owner's toggle: on the right with a mouse, hidden until done.
+          "pointer-fine:order-last",
+          done ? "bg-current" : "pointer-fine:hidden",
+          canToggle && "sm:hidden",
+        )}
+      >
+        {done ? (
+          <Check className="text-background size-2.5 sm:size-3" strokeWidth={3} aria-hidden />
+        ) : (
+          <Icon className="size-2 sm:size-2.5 pointer-fine:hidden" aria-hidden />
+        )}
+      </span>
       <Icon className="hidden size-3 shrink-0 sm:size-3.5 pointer-fine:block" aria-hidden />
       <button
         type="button"
