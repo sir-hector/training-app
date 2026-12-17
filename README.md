@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-mark-on-dark.svg">
+  <img src="docs/brand/logo-mark.svg" alt="" width="72" height="72">
+</picture>
+
 # Training App
 
 [![CI](https://github.com/sir-hector/training-app/actions/workflows/ci.yml/badge.svg)](https://github.com/sir-hector/training-app/actions/workflows/ci.yml)
