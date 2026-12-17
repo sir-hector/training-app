@@ -1,6 +1,7 @@
 "use client";
 
 import { useOptimistic, useState } from "react";
+import { useDroppable } from "@dnd-kit/react";
 import type { DailyCheckin, Workout } from "@/db/schema";
 import type { GridDay } from "@/lib/calendar-grid";
 import type { ReadinessCheckin } from "@/lib/checkins-repo";
@@ -48,6 +49,8 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
   const [stravaActivity, setStravaActivity] = useState<StravaSuggestion | null>(null);
   const [stravaOpen, setStravaOpen] = useState(false);
   const [stravaSession, setStravaSession] = useState(0);
+  // A drop target for dragged workout cards, keyed by its date (`workout-drag`).
+  const { ref: dropRef, isDropTarget } = useDroppable({ id: day.iso });
 
   // Optimistic view of this day's workouts. Reverts to the server data
   // (revalidated by the action) once the transition settles.
@@ -74,7 +77,9 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
   return (
     <>
       <div
+        ref={dropRef}
         role="gridcell"
+        data-drop-target={isDropTarget || undefined}
         aria-label={`${day.iso}, ${visible.length} workout${visible.length === 1 ? "" : "s"}${checkin ? ", checked in" : ""}`}
         aria-current={isToday ? "date" : undefined}
         tabIndex={0}
@@ -90,6 +95,7 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
           "bg-card hover:bg-muted focus-visible:ring-ring/50 flex min-h-14 cursor-pointer flex-col gap-1 rounded-lg border p-1 transition-colors outline-none focus-visible:ring-3 sm:min-h-24 sm:p-2",
           !day.inMonth && "text-muted-foreground/50 bg-transparent",
           isToday && "border-brand ring-brand/25 ring-2",
+          isDropTarget && "border-brand bg-muted ring-brand/50 ring-2",
         )}
       >
         <div className="flex items-center justify-between gap-1">

@@ -22,6 +22,8 @@
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.3",
     "@base-ui/react": "^1.6.0",
+    "@dnd-kit/dom": "^0.5.4",
+    "@dnd-kit/react": "^0.5.4",
     "@neondatabase/serverless": "^1.2.0",
     "@sentry/nextjs": "^10.64.0",
     "class-variance-authority": "^0.7.1",

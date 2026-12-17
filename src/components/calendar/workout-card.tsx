@@ -1,6 +1,7 @@
 "use client";
 
 import { useOptimistic, useTransition } from "react";
+import { useDraggable } from "@dnd-kit/react";
 import { Activity, Check, Flame, MessageCircle } from "lucide-react";
 import { setWorkoutDone } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
@@ -9,6 +10,7 @@ import { summarizeWithProgress } from "@/lib/workout-structure";
 import { WORKOUT_TYPE_META } from "@/lib/workout-types";
 import { cn } from "@/lib/utils";
 import { useCalendar } from "./calendar-context";
+import type { WorkoutDragData } from "./workout-drag";
 
 type Props = {
   workout: Workout;
@@ -20,6 +22,14 @@ export function WorkoutCard({ workout, onEdit }: Props) {
   const calendar = useCalendar();
   // Only the calendar's owner marks workouts done (ADR 0001).
   const canToggle = calendar.access === "owner";
+  // Moving is editing the date: the owner moves any workout, a trainer only
+  // the ones they added (the server checks the same in its query).
+  const canMove = calendar.access === "owner" || workout.createdBy === calendar.viewerId;
+  const { ref: dragRef, isDragSource } = useDraggable<WorkoutDragData>({
+    id: workout.id,
+    data: { workout },
+    disabled: !canMove,
+  });
   const meta = WORKOUT_TYPE_META[workout.type];
   const Icon = meta.icon;
   const summary = workout.structure ? summarizeWithProgress(workout.structure) : null;
@@ -72,6 +82,7 @@ export function WorkoutCard({ workout, onEdit }: Props) {
 
   return (
     <div
+      ref={dragRef}
       data-slot="workout-card"
       data-done={done || undefined}
       data-assigned={from ? true : undefined}
@@ -89,6 +100,10 @@ export function WorkoutCard({ workout, onEdit }: Props) {
         "flex-wrap gap-y-0.5",
         meta.cardClass,
         done && "opacity-55",
+        // Draggable: a long-press on touch must not select text or open the
+        // iOS callout. The card stays put, faded, while its copy is dragged.
+        canMove && "touch-manipulation select-none [-webkit-touch-callout:none]",
+        isDragSource && "opacity-40",
       )}
     >
       {canToggle ? (
@@ -99,6 +114,8 @@ export function WorkoutCard({ workout, onEdit }: Props) {
           aria-label={done ? `Mark ${meta.label} as not done` : `Mark ${meta.label} as done`}
           aria-busy={pending || undefined}
           title={done ? "Mark as not done" : "Mark as done"}
+          // Pressing the toggle never starts a drag (`NO_DRAG`).
+          data-no-drag=""
           // Don't let the click bubble to the day cell (which opens the dialog).
           onClick={(e) => {
             e.stopPropagation();

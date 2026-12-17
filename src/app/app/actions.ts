@@ -11,6 +11,7 @@ import { parseCommentBody } from "@/lib/comments/body";
 import { getToday } from "@/lib/today/server";
 import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedback";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
+import { parseMoveRequest } from "@/lib/workout-move";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
 import { workoutsRepo } from "@/lib/workouts-repo";
 import { resolveTarget } from "./resolve-target";
@@ -205,6 +206,38 @@ export async function deleteWorkout(
 
   revalidateCalendar(scope);
   return { ok: true };
+}
+
+export type MoveWorkoutResult = { ok: true; workout: Workout } | { ok: false; message: string };
+
+/**
+ * Move a workout to another day (dragging its card in the calendar). The
+ * same rule as changing the date in `updateWorkout`: the owner moves any
+ * workout, a trainer only the assigned workouts they added (WHERE
+ * created_by). Only the date changes. `ownerId` names a student's calendar;
+ * omitted, it's the viewer's own.
+ */
+export async function moveWorkout(
+  workoutId: string,
+  date: string,
+  ownerId?: string,
+): Promise<MoveWorkoutResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { ok: false, message: "You must be signed in." };
+  }
+
+  const parsed = parseMoveRequest(workoutId, date);
+  if (!parsed) return { ok: false, message: "Invalid request." };
+
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Workout not found." };
+
+  const moved = await calendarWorkouts.move(scope, parsed.workoutId, parsed.date);
+  if (!moved) return { ok: false, message: "Workout not found." };
+
+  revalidateCalendar(scope);
+  return { ok: true, workout: moved };
 }
 
 // ---------------------------------------------------------------------------

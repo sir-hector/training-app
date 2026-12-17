@@ -118,10 +118,15 @@ export async function seedTestWorkout(input: {
   notes?: string;
   userId?: string;
   createdBy?: string;
+  /** Marked done (now), with this effort as its workout feedback. */
+  doneWithEffort?: number;
 }): Promise<string> {
   const userId = input.userId ?? E2E_USER_ID;
-  const [row] = await sql()`insert into workouts (user_id, created_by, date, type, notes)
-    values (${userId}, ${input.createdBy ?? userId}, ${input.date}, ${input.type}, ${input.notes ?? null})
+  const done = input.doneWithEffort !== undefined;
+  const [row] = await sql()`insert into workouts
+      (user_id, created_by, date, type, notes, done, completed_at, effort)
+    values (${userId}, ${input.createdBy ?? userId}, ${input.date}, ${input.type},
+      ${input.notes ?? null}, ${done}, ${done ? new Date() : null}, ${input.doneWithEffort ?? null})
     returning id`;
   return row.id as string;
 }
