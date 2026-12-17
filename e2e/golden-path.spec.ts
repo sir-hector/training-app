@@ -37,7 +37,18 @@ test("sign in → add a workout → mark done → survives reload", async ({ pag
   await expect(toggle).toHaveAttribute("aria-checked", "false");
 
   // Mark done, and wait for the server action to settle before reloading.
-  await toggle.click();
+  // Wider screens tick the card's toggle; on phones (below 640px) the card
+  // opens on tap and the workout is marked done in the dialog.
+  if (isPhone(page)) {
+    await openCard(cell.locator("[data-slot=workout-card]"));
+    const editDialog = page.getByRole("dialog", { name: "Edit workout" });
+    await editDialog.getByRole("button", { name: "Mark as done" }).click();
+    await expect(editDialog.getByText(/^Done on /)).toBeVisible();
+    await editDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(editDialog).toBeHidden();
+  } else {
+    await toggle.click();
+  }
   const doneToggle = cell.getByRole("checkbox", { name: "Mark Intervals as not done" });
   await expect(doneToggle).toHaveAttribute("aria-checked", "true");
   await expect(doneToggle).not.toHaveAttribute("aria-busy", "true");
@@ -59,6 +70,11 @@ test("anonymous visitors are redirected to sign-in", async ({ browser }) => {
   await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
   await anon.close();
 });
+
+/** Phone widths, where the card's done toggle is screen-reader only. */
+function isPhone(page: import("@playwright/test").Page) {
+  return (page.viewportSize()?.width ?? 0) < 640;
+}
 
 /**
  * Open a workout the way a user would on any device: tap the card away from
@@ -107,4 +123,47 @@ test("mark done from the edit dialog", async ({ page }) => {
     "aria-checked",
     "false",
   );
+});
+
+test("on a phone, tapping a card opens the workout and doesn't mark it done", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto(`/app?month=${MONTH}`);
+  const cell = page.getByRole("gridcell", { name: new RegExp(`^${DAY},`) });
+  await cell.click();
+  const addDialog = page.getByRole("dialog", { name: "Add workout" });
+  await addDialog.getByRole("combobox", { name: "Type" }).click();
+  await page.getByRole("option", { name: "Run", exact: true }).click();
+  await addDialog.getByRole("button", { name: "Add workout" }).click();
+  await expect(addDialog).toBeHidden();
+
+  // Tap where the done circle is drawn (the card's left edge on touch, its
+  // right edge with a mouse) and in the middle: every tap opens the workout.
+  const card = cell.locator("[data-slot=workout-card]");
+  const box = await card.boundingBox();
+  if (!box) throw new Error("workout card not visible");
+  const editDialog = page.getByRole("dialog", { name: "Edit workout" });
+  for (const x of [4, box.width / 2, box.width - 4]) {
+    await card.click({ position: { x, y: box.height / 2 } });
+    await expect(editDialog).toBeVisible();
+    await expect(editDialog.getByText("Planned")).toBeVisible();
+    await editDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(editDialog).toBeHidden();
+  }
+  // Still planned; screen readers keep the toggle.
+  await expect(cell.getByRole("checkbox", { name: "Mark Run as done" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+
+  // Marked done in the dialog, the card's marker shows it (mouse or touch).
+  await card.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await editDialog.getByRole("button", { name: "Mark as done" }).click();
+  await expect(editDialog.getByText(/^Done on /)).toBeVisible();
+  await editDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(editDialog).toBeHidden();
+  await expect(cell.getByRole("checkbox", { name: "Mark Run as not done" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(card.locator("[data-slot=done-marker]")).toBeVisible();
 });

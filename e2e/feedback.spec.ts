@@ -167,7 +167,16 @@ test("feedback survives un-marking done and shows again once re-marked", async (
   // ...but the feedback is kept: re-marking done brings it back.
   await page.reload();
   await expect(badge).toHaveCount(0);
-  await cell.getByRole("checkbox", { name: "Mark Run as done" }).click();
+  // Wider screens tick the card's toggle; phones mark done in the dialog.
+  if ((page.viewportSize()?.width ?? 0) < 640) {
+    dialog = await openEdit(page, cell);
+    await dialog.getByRole("button", { name: "Mark as done" }).click();
+    await expect(dialog.getByText(/^Done on /)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+  } else {
+    await cell.getByRole("checkbox", { name: "Mark Run as done" }).click();
+  }
   await expect(cell.getByRole("checkbox", { name: "Mark Run as not done" })).not.toHaveAttribute(
     "aria-busy",
     "true",

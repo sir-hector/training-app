@@ -75,7 +75,8 @@
   --muted-foreground: oklch(0.52 0.02 265);
   --accent: oklch(0.95 0.012 75);
   --accent-foreground: oklch(0.259 0.059 272);
-  --destructive: oklch(0.577 0.215 27);
+  /* Crimson, kept well away from the brand tartan so a warning never reads as the brand. */
+  --destructive: oklch(0.5 0.19 15);
   --border: oklch(0.905 0.012 75);
   --input: oklch(0.88 0.014 75);
   --ring: oklch(0.596 0.191 32);
@@ -113,7 +114,7 @@
     --muted-foreground: oklch(0.7 0.015 265);
     --accent: oklch(0.27 0.02 265);
     --accent-foreground: oklch(0.95 0.008 75);
-    --destructive: oklch(0.68 0.19 24);
+    --destructive: oklch(0.68 0.19 10);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.683 0.17 33);
