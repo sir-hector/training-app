@@ -9,9 +9,10 @@ import { coaching, isTokenFormat } from "@/lib/coaching";
 import { inviteErrorMessage } from "@/lib/coaching/messages";
 import { displayName } from "@/lib/display-name";
 import { cn } from "@/lib/utils";
+import { APP_NAME, LogoMark } from "@/components/brand/logo";
 
 export const metadata: Metadata = {
-  title: "Invite · Training App",
+  title: "Invite",
 };
 
 /**
@@ -68,6 +69,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   return (
     <main className="flex min-h-svh items-center justify-center p-8">
       <div className="flex flex-col items-center gap-6 text-center">
+        <LogoMark className="text-primary size-14" label={APP_NAME} />
         <h1 className="text-3xl font-semibold tracking-tight">Coaching invite</h1>
         {body}
       </div>

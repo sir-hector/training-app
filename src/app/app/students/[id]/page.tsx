@@ -7,7 +7,7 @@ import { getToday } from "@/lib/today/server";
 import { studentCalendar } from "./student-calendar";
 
 export const metadata: Metadata = {
-  title: "Student · Training App",
+  title: "Student",
 };
 
 /** A trainer's view of a student's calendar: plan assigned workouts here. */

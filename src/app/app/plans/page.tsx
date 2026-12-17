@@ -6,9 +6,10 @@ import { auth } from "@/auth";
 import { AppNav } from "@/components/app-nav";
 import { CreatePlanForm } from "@/components/plans/create-plan-form";
 import { plansRepo } from "@/lib/plans-repo";
+import { HomeLogo } from "@/components/brand/logo";
 
 export const metadata: Metadata = {
-  title: "Plans · Training App",
+  title: "Plans",
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -23,7 +24,12 @@ export default async function PlansPage() {
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-6 px-3 py-4 sm:p-8">
       <header className="flex items-center justify-between gap-2">
-        <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-3xl">Plans</h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <HomeLogo />
+          <h1 className="font-heading truncate text-2xl font-bold tracking-tight sm:text-3xl">
+            Plans
+          </h1>
+        </div>
         <AppNav current="plans" userId={session.user.id} />
       </header>
 

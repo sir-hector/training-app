@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Bricolage_Grotesque } from "next/font/google";
+import { APP_NAME } from "@/components/brand/logo";
 import { TimeZoneSync } from "@/components/time-zone-sync";
 import { cn } from "@/lib/utils";
 
@@ -13,8 +14,18 @@ const bricolage = Bricolage_Grotesque({
 });
 
 export const metadata: Metadata = {
-  title: "Training App",
+  title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
   description: "Plan and track your training",
+  appleWebApp: { title: APP_NAME },
+};
+
+// Browser chrome (mobile address bar, installed app title bar) matches the
+// page background in each color scheme.
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fdfaf6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c0f16" },
+  ],
 };
 
 export default function RootLayout({
