@@ -88,6 +88,16 @@ export const calendarWorkouts = {
     return workoutsRepo.update(scope.ownerId, id, patch, writeScope(scope));
   },
 
+  /**
+   * Move a workout to another day (drag and drop). Same rule as editing its
+   * date: only the date changes, so its done state, workout feedback,
+   * comments and Strava links go with it. Null when the workout isn't on this
+   * calendar, or the viewer may not edit it. Validate `date` before calling.
+   */
+  move(scope: CalendarScope, id: string, date: string): Promise<Workout | null> {
+    return workoutsRepo.update(scope.ownerId, id, { date }, writeScope(scope));
+  },
+
   /** False when the workout isn't on this calendar, or the viewer may not delete it. */
   delete(scope: CalendarScope, id: string): Promise<boolean> {
     return workoutsRepo.delete(scope.ownerId, id, writeScope(scope));
