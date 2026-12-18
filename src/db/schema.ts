@@ -22,6 +22,7 @@ import type { AdapterAccountType } from "next-auth/adapters";
 import { COMMENT_BODY_MAX_LENGTH } from "@/lib/comments/body";
 import { EVENT_DISTANCE_M, EVENT_KINDS, EVENT_NAME_MAX_LENGTH } from "@/lib/events/kinds";
 import { PLAN_MAX_WEEKS } from "@/lib/plan-dates";
+import type { TrainingProfile } from "@/lib/training-profile/schema";
 import { FEEDBACK_LIMITS } from "@/lib/workout-feedback";
 import type { WorkoutStructure } from "@/lib/workout-structure";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
@@ -543,3 +544,41 @@ export const events = pgTable(
 );
 
 export type CalendarEvent = typeof events.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Training profiles: each user's goal, current state and weekly availability
+// (see CONTEXT.md, "Training profile"). One row per user, created when they
+// first finish or skip the questionnaire. Only the owner writes it; their
+// active trainer reads it. Access goes through `lib/training-profile`.
+// ---------------------------------------------------------------------------
+
+export const trainingProfiles = pgTable(
+  "training_profiles",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * The answers, validated by `trainingProfileSchema` on the way in and
+     * out; null until the questionnaire is first finished.
+     */
+    profile: jsonb("profile").$type<TrainingProfile>(),
+    /** When the questionnaire was first finished; null while it's incomplete. */
+    completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
+    /** When the user closed the calendar's "Tell us about your training" reminder. */
+    reminderDismissedAt: timestamp("reminder_dismissed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    check(
+      "training_profiles_completed_has_profile",
+      sql`${t.completedAt} is null or ${t.profile} is not null`,
+    ),
+  ],
+);
+
+export type TrainingProfileRow = typeof trainingProfiles.$inferSelect;
