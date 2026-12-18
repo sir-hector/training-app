@@ -40,8 +40,9 @@ export default defineConfig({
           url: baseURL,
           reuseExistingServer: !isCI,
           timeout: 120_000,
-          // Empty wins over .env.local, so Strava stays off here.
-          env: { STRAVA_CLIENT_ID: "" },
+          // Empty wins over .env.local, so Strava stays off here. AI drafts use
+          // the deterministic fake, even with a GEMINI_API_KEY in .env.local.
+          env: { STRAVA_CLIENT_ID: "", AI_PROVIDER: "fake" },
         },
         {
           command: serve(STRAVA_PORT),
