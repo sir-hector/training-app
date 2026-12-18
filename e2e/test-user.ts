@@ -185,3 +185,8 @@ export async function seedTestTrainingProfile(
     values (${userId}, ${JSON.stringify(profile)}::jsonb, now())
     on conflict (user_id) do update set profile = excluded.profile, completed_at = now()`;
 }
+
+/** Start each AI draft test with none of today's drafts used (consent goes with the training profile row). */
+export async function clearTestAiDrafts(): Promise<void> {
+  await sql()`delete from ai_plan_drafts where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}

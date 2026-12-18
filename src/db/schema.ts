@@ -175,6 +175,8 @@ export const plans = pgTable(
     name: text("name").notNull(),
     /** Length of the program, 1–26 weeks. */
     weeks: integer("weeks").notNull(),
+    /** Drafted by AI from the owner's training profile (`lib/plan-drafts`); shown as a note in the editor. */
+    draftedByAi: boolean("drafted_by_ai").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
@@ -567,6 +569,11 @@ export const trainingProfiles = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
     /** When the user closed the calendar's "Tell us about your training" reminder. */
     reminderDismissedAt: timestamp("reminder_dismissed_at", { withTimezone: true, mode: "date" }),
+    /**
+     * When the user agreed to send their training data to the AI provider to
+     * draft plans; null until they do. Asked once, before the first draft.
+     */
+    aiConsentAt: timestamp("ai_consent_at", { withTimezone: true, mode: "date" }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
@@ -582,3 +589,23 @@ export const trainingProfiles = pgTable(
 );
 
 export type TrainingProfileRow = typeof trainingProfiles.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// AI plan drafts: one row per draft a user started, so `lib/plan-drafts` can
+// hold each user to a few drafts a day (their own calendar day). Only a count;
+// the plan it made is an ordinary plan with `drafted_by_ai`.
+// ---------------------------------------------------------------------------
+
+export const aiPlanDrafts = pgTable(
+  "ai_plan_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The user's date when they started it, "YYYY-MM-DD". */
+    day: date("day", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_plan_drafts_user_id_day_idx").on(t.userId, t.day)],
+);

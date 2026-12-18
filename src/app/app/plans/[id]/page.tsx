@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Sparkles } from "lucide-react";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { getToday } from "@/lib/today/server";
@@ -87,6 +87,22 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           students={students}
         />
       </div>
+
+      {plan.draftedByAi && (
+        <p
+          role="note"
+          data-slot="ai-draft-note"
+          className="bg-card border-brand/40 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"
+        >
+          <Sparkles className="text-brand mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            <span className="font-medium">Drafted by AI — review before applying.</span>{" "}
+            <span className="text-muted-foreground">
+              Check each workout and change anything that doesn’t suit you.
+            </span>
+          </span>
+        </p>
+      )}
 
       <PlanSettings
         key={`${plan.name}:${plan.weeks}`}

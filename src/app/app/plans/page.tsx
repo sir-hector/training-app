@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Sparkles } from "lucide-react";
 import { auth } from "@/auth";
 import { AppNav } from "@/components/app-nav";
 import { CreatePlanForm } from "@/components/plans/create-plan-form";
+import { getPlanDraftProvider } from "@/lib/ai";
 import { plansRepo } from "@/lib/plans-repo";
 import { HomeLogo } from "@/components/brand/logo";
 
@@ -20,6 +21,8 @@ export default async function PlansPage() {
   if (!session) redirect("/?callbackUrl=/app/plans");
 
   const plans = await plansRepo.list(session.user.id);
+  // Hidden where drafting is off (production without an AI key).
+  const canDraft = getPlanDraftProvider() !== null;
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-6 px-3 py-4 sm:p-8">
@@ -37,6 +40,22 @@ export default async function PlansPage() {
         Reusable multi-week programs. Build one once, then apply it to your calendar from any
         Monday.
       </p>
+
+      {canDraft && (
+        <Link
+          href="/app/plans/draft"
+          className="bg-card hover:bg-muted focus-visible:ring-ring/50 border-brand/40 flex items-center gap-3 rounded-xl border p-3 transition-colors outline-none focus-visible:ring-3 sm:p-4"
+        >
+          <Sparkles className="text-brand size-5 shrink-0" aria-hidden />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="font-medium">Draft a plan with AI</span>
+            <span className="text-muted-foreground text-sm">
+              From your training profile. You review it before it goes on your calendar.
+            </span>
+          </span>
+          <ChevronRight className="text-muted-foreground size-4 shrink-0" aria-hidden />
+        </Link>
+      )}
 
       <CreatePlanForm />
 

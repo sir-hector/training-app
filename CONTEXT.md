@@ -76,6 +76,10 @@ _Avoid_: Goal, competition, target date, race (that's one kind of event)
 What a user tells the app about their training, once and editable later: their goal (a race, optionally linked to one of their events, getting stronger, general fitness or losing weight, with an optional target), where they are now (experience, optional running and strength bests, limitations) and their availability (the weekdays they can train, sessions per week per sport, equipment). Asked in a short questionnaire after their first sign-in; until it's finished the calendar shows a dismissible reminder. Only its owner edits it; their trainer sees it read-only. It never holds body weight (that stays in daily check-ins, under weight sharing). The input for drafting plans.
 _Avoid_: Questionnaire (that's how it's asked), onboarding, athlete profile, intake
 
+**AI plan draft**:
+A plan an AI drafts from its user's training profile, for their own plans only: training data goes to the AI provider (never their name, email, or event names), and only after a one-time consent. It's an ordinary plan of theirs, marked "Drafted by AI" in the editor; they review and edit it, then apply it like any plan. Nothing goes on the calendar on its own. A few drafts per user per day.
+_Avoid_: AI plan, generated plan, auto-plan
+
 ### Feedback
 
 **Workout feedback**:

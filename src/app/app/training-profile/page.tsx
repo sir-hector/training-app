@@ -13,9 +13,11 @@ export const metadata: Metadata = {
   title: "Training profile",
 };
 
-/** Where "Finish", "Skip" and "Cancel" lead: back to Settings when opened from there. */
+/** Where "Finish", "Skip" and "Cancel" lead: back to Settings or the AI draft page when opened from there. */
 function returnPath(from: string | undefined): string {
-  return from === "settings" ? "/app/settings" : "/app";
+  if (from === "settings") return "/app/settings";
+  if (from === "plan-draft") return "/app/plans/draft";
+  return "/app";
 }
 
 /**
