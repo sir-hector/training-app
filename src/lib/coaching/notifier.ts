@@ -1,9 +1,12 @@
 /**
- * Hook for telling people about coaching requests outside the app (email,
- * later). This slice ships a no-op; the email slice only replaces the body
- * of `getNotifier()`. The coaching module calls it after each write and
- * swallows failures, so a broken sender never breaks the action.
+ * Tells people about coaching requests outside the app, by email. The
+ * coaching module calls it after each write, once the response is out, and
+ * swallows failures, so a broken sender never breaks the action. Without
+ * `RESEND_API_KEY` the email sender only logs (see `@/lib/email`).
  */
+import { appOrigin } from "@/lib/app-origin";
+import { getEmailSender, type EmailSender } from "@/lib/email";
+import { requestAcceptedEmail, requestDeclinedEmail, requestSentEmail } from "./emails";
 import type { CoachingPerson, CoachingRequestView } from "./index";
 
 export type RequestSentEvent = { request: CoachingRequestView; student: CoachingPerson };
@@ -22,12 +25,41 @@ export interface CoachingNotifier {
   requestDeclined(event: RequestDecidedEvent): Promise<void>;
 }
 
-export const noopNotifier: CoachingNotifier = {
-  async requestSent() {},
-  async requestAccepted() {},
-  async requestDeclined() {},
-};
+/**
+ * Emails the addressee when a request arrives, and the student when it is
+ * decided. A student without an email address is skipped.
+ */
+export function emailNotifier(
+  sender: () => EmailSender = getEmailSender,
+  origin: () => string = appOrigin,
+): CoachingNotifier {
+  return {
+    async requestSent({ request, student }) {
+      await sender().send({
+        to: request.trainerEmail,
+        ...requestSentEmail(student, origin()),
+        idempotencyKey: `coaching-request-sent/${request.id}`,
+      });
+    },
+    async requestAccepted({ request, student, trainer }) {
+      if (!student.email) return;
+      await sender().send({
+        to: student.email,
+        ...requestAcceptedEmail(trainer, origin()),
+        idempotencyKey: `coaching-request-accepted/${request.id}`,
+      });
+    },
+    async requestDeclined({ request, student }) {
+      if (!student.email) return;
+      await sender().send({
+        to: student.email,
+        ...requestDeclinedEmail(request.trainerEmail, origin()),
+        idempotencyKey: `coaching-request-declined/${request.id}`,
+      });
+    },
+  };
+}
 
 export function getNotifier(): CoachingNotifier {
-  return noopNotifier;
+  return emailNotifier();
 }

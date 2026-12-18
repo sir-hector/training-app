@@ -1,7 +1,9 @@
+import * as Sentry from "@sentry/nextjs";
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { coachingInvites, coachingRelationships, coachingRequests, users } from "@/db/schema";
+import { afterResponse } from "@/lib/after-response";
 import { getNotifier, type CoachingNotifier } from "./notifier";
 import { generateToken, hashToken, isTokenFormat } from "./token";
 
@@ -99,13 +101,21 @@ async function person(userId: string): Promise<CoachingPerson | null> {
   return row ?? null;
 }
 
-/** Tell the notifier; a failing sender must never fail the write it follows. */
-async function notify(send: (notifier: CoachingNotifier) => Promise<void>): Promise<void> {
-  try {
-    await send(getNotifier());
-  } catch (error) {
-    console.error("Coaching notifier failed", error);
-  }
+/**
+ * Tell the notifier once the response is out, so sending neither delays the
+ * action nor changes what its caller sees (the sender of a request can't
+ * time it to learn anything about the address). A failing sender never fails
+ * the write it follows; it is logged and reported to Sentry.
+ */
+function notify(send: (notifier: CoachingNotifier) => Promise<void>): Promise<void> {
+  return afterResponse(async () => {
+    try {
+      await send(getNotifier());
+    } catch (error) {
+      console.error("Coaching notifier failed", error);
+      Sentry.captureException(error);
+    }
+  });
 }
 
 /** Postgres unique_violation, raised by the partial indexes on active students and pending requests. */
@@ -454,17 +464,17 @@ export const coaching = {
     const [relationship] = await relationships().where(
       eq(coachingRelationships.id, inserted[0].id),
     );
-    const [request] = await db
-      .select(requestColumns)
-      .from(coachingRequests)
-      .where(eq(coachingRequests.id, requestId));
-    await notify((n) =>
-      n.requestAccepted({
+    await notify(async (n) => {
+      const [request] = await db
+        .select(requestColumns)
+        .from(coachingRequests)
+        .where(eq(coachingRequests.id, requestId));
+      await n.requestAccepted({
         request,
         student: relationship.student,
         trainer: relationship.trainer,
-      }),
-    );
+      });
+    });
     return { ok: true, relationship };
   },
 
@@ -485,15 +495,16 @@ export const coaching = {
       )
       .returning({ ...requestColumns, studentId: coachingRequests.studentId });
     if (!declined) return false;
-    const [student, trainer] = await Promise.all([person(declined.studentId), person(trainerId)]);
-    if (student && trainer) {
+    await notify(async (n) => {
+      const [student, trainer] = await Promise.all([person(declined.studentId), person(trainerId)]);
+      if (!student || !trainer) return;
       const request = {
         id: declined.id,
         trainerEmail: declined.trainerEmail,
         createdAt: declined.createdAt,
       };
-      await notify((n) => n.requestDeclined({ request, student, trainer }));
-    }
+      await n.requestDeclined({ request, student, trainer });
+    });
     return true;
   },
 
