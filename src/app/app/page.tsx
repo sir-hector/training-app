@@ -8,6 +8,8 @@ import { checkinsRepo } from "@/lib/checkins-repo";
 import { isStravaEnabled, stravaSuggestions } from "@/lib/strava";
 import { getToday } from "@/lib/today/server";
 import { HomeLogo } from "@/components/brand/logo";
+import { ProfileReminder } from "@/components/training-profile/profile-reminder";
+import { trainingProfilesRepo } from "@/lib/training-profile";
 
 export default async function AppPage({
   searchParams,
@@ -19,6 +21,12 @@ export default async function AppPage({
   const [session, params] = await Promise.all([auth(), searchParams]);
   if (!session) redirect("/?callbackUrl=/app");
   const userId = session.user.id;
+
+  // A new user meets the training profile questionnaire first. Skipping or
+  // finishing it creates their row, so this happens once.
+  const profileStatus = await trainingProfilesRepo.status(userId);
+  if (!profileStatus) redirect("/app/training-profile");
+  const showProfileReminder = !profileStatus.completed && !profileStatus.reminderDismissed;
 
   // "Today" in the user's timezone (cookie set by TimeZoneSync), not the
   // server's UTC clock, so the highlight and default month are right at midnight.
@@ -47,6 +55,7 @@ export default async function AppPage({
           <AppNav current="calendar" userId={userId} />
         </div>
       </header>
+      {showProfileReminder && <ProfileReminder />}
       <CalendarView
         scope={scope}
         monthParam={params.month}

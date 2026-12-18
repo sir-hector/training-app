@@ -106,6 +106,13 @@
       "when": 1797586485332,
       "tag": "0014_events",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797593886462,
+      "tag": "0015_training_profiles",
+      "breakpoints": true
     }
   ]
 }

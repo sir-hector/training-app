@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { ClipboardList, Pencil } from "lucide-react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { AppNav } from "@/components/app-nav";
@@ -17,6 +19,9 @@ import { displayName } from "@/lib/display-name";
 import { isStravaEnabled, strava } from "@/lib/strava";
 import { getUserTimeZone } from "@/lib/today/server";
 import { HomeLogo } from "@/components/brand/logo";
+import { ProfileSummary } from "@/components/training-profile/profile-summary";
+import { buttonVariants } from "@/components/ui/button";
+import { trainingProfilesRepo } from "@/lib/training-profile";
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -34,7 +39,7 @@ export default async function SettingsPage({
 
   // Strava stays hidden until its app credentials are configured.
   const stravaEnabled = isStravaEnabled();
-  const [trainer, pendingRequest, history, timeZone, calendarFeed, stravaStatus] =
+  const [trainer, pendingRequest, history, timeZone, calendarFeed, stravaStatus, profile] =
     await Promise.all([
       coaching.activeTrainerOf(userId),
       coaching.pendingRequestOf(userId),
@@ -42,6 +47,7 @@ export default async function SettingsPage({
       getUserTimeZone(),
       calendarFeedsRepo.status(userId),
       stravaEnabled ? strava.status(userId) : null,
+      trainingProfilesRepo.get(userId),
     ]);
   const pastTrainers = history.filter((r) => r.student.id === userId);
 
@@ -56,6 +62,50 @@ export default async function SettingsPage({
         </div>
         <AppNav current="settings" userId={userId} />
       </header>
+
+      <section aria-labelledby="training-profile-heading" className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="training-profile-heading" className="text-lg font-semibold">
+            Training profile
+          </h2>
+          {profile && (
+            <Link
+              href="/app/training-profile?from=settings"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Pencil data-icon="inline-start" aria-hidden />
+              Edit
+              <span className="sr-only"> training profile</span>
+            </Link>
+          )}
+        </div>
+        <div className="bg-card flex flex-col gap-3 rounded-xl border p-3 sm:p-4">
+          {profile ? (
+            <>
+              <ProfileSummary record={profile} />
+              <p className="text-muted-foreground text-xs">
+                {trainer
+                  ? `Only you and ${displayName(trainer.trainer)}, your trainer, can see it.`
+                  : "Only you, and a trainer you pick, can see it."}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-muted-foreground text-sm">
+                Your goal, where you are now and when you can train. It helps your trainer plan for
+                you.
+              </p>
+              <Link
+                href="/app/training-profile?from=settings"
+                className={buttonVariants({ variant: "default", className: "self-start" })}
+              >
+                <ClipboardList data-icon="inline-start" aria-hidden />
+                Fill in your training profile
+              </Link>
+            </>
+          )}
+        </div>
+      </section>
 
       <section aria-labelledby="trainer-heading" className="flex flex-col gap-3">
         <h2 id="trainer-heading" className="text-lg font-semibold">

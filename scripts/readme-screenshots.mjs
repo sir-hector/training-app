@@ -53,6 +53,8 @@ const notes = {
 async function seed() {
   await sql`delete from users where id = ${USER}`;
   await sql`insert into users (id, name, email) values (${USER}, 'Demo Runner', 'demo@test.invalid')`;
+  // Past the first-sign-in questionnaire, with its calendar reminder closed.
+  await sql`insert into training_profiles (user_id, reminder_dismissed_at) values (${USER}, now())`;
   const start = addDays(today, -6);
   for (let i = 0; i < pattern.length; i++) {
     const date = addDays(start, i);
