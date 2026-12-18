@@ -69,7 +69,7 @@ export const EQUIPMENT = ["gym", "home", "none"] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 export const EQUIPMENT_LABEL: Record<Equipment, string> = {
   gym: "Gym",
-  home: "Home (dumbbells/kettlebells)",
+  home: "Home (dumbbells, kettlebells)",
   none: "None",
 };
 

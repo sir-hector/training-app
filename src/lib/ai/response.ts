@@ -63,31 +63,26 @@ export type DraftSession = z.infer<typeof draftSessionSchema>;
 // JSON Schema for the model
 // ---------------------------------------------------------------------------
 
-/** The JSON Schema keywords Gemini's structured output supports (a subset of the spec). */
+/**
+ * The JSON Schema keywords the model's schema may use: the part of Gemini's
+ * structured output that keeps it small. Gemini compiles the schema into a
+ * state machine and refuses one with too many states ("too many states for
+ * serving"); numeric bounds (`minimum`/`maximum`) and array lengths
+ * (`minItems`/`maxItems`), nested three deep, are what blow it up. So the
+ * limits are told in descriptions here and enforced by the Zod schema.
+ */
 export const JSON_SCHEMA_KEYWORDS = new Set([
   "type",
-  "format",
-  "title",
   "description",
   "enum",
   "items",
-  "minItems",
-  "maxItems",
-  "minimum",
-  "maximum",
   "anyOf",
   "properties",
-  "additionalProperties",
   "required",
 ]);
 
 const L = STRUCTURE_LIMITS;
-const int = (minimum: number, maximum: number, description?: string) => ({
-  type: "integer",
-  minimum,
-  maximum,
-  ...(description ? { description } : {}),
-});
+const int = (description: string) => ({ type: "integer", description });
 const pace = { type: "string", description: 'Pace per km as "m:ss", e.g. "5:30".' };
 
 const strengthJson = {
@@ -97,25 +92,21 @@ const strengthJson = {
     kind: { type: "string", enum: ["strength"] },
     exercises: {
       type: "array",
-      minItems: 1,
-      maxItems: 12,
+      description: "1 to 12 exercises.",
       items: {
         type: "object",
         properties: {
           name: { type: "string", description: "Exercise name, e.g. Back squat." },
           sets: {
             type: "array",
-            minItems: 1,
-            maxItems: 10,
+            description: "1 to 10 sets.",
             items: {
               type: "object",
               properties: {
-                reps: int(1, 100),
+                reps: int("Reps in the set, 1 to 100."),
                 weightKg: {
                   type: "number",
-                  minimum: 1,
-                  maximum: L.weightKg,
-                  description: "Leave out for bodyweight exercises.",
+                  description: `Weight in kg, 1 to ${L.weightKg}. Leave out for bodyweight exercises.`,
                 },
               },
               required: ["reps"],
@@ -134,25 +125,24 @@ const intervalsJson = {
   description: "Warm-up, repeats and cool-down, for interval and tempo sessions.",
   properties: {
     kind: { type: "string", enum: ["intervals"] },
-    warmupMin: int(1, 60),
+    warmupMin: int("Warm-up in minutes, 1 to 60."),
     repeats: {
       type: "array",
-      minItems: 1,
-      maxItems: 6,
+      description: "1 to 6 blocks of repeats.",
       items: {
         type: "object",
-        description: "Each repeat needs distanceM or durationS.",
+        description: "Each block needs distanceM or durationS.",
         properties: {
-          count: int(1, 50),
-          distanceM: int(1, 20_000, "Distance of one rep, in metres."),
-          durationS: int(1, 7_200, "Time of one rep, in seconds."),
+          count: int("How many reps, 1 to 50."),
+          distanceM: int("Distance of one rep in metres, up to 20000."),
+          durationS: int("Time of one rep in seconds, up to 7200."),
           targetPace: pace,
-          restS: int(1, 1_800, "Rest after each rep, in seconds."),
+          restS: int("Rest after each rep in seconds, up to 1800."),
         },
         required: ["count"],
       },
     },
-    cooldownMin: int(1, 60),
+    cooldownMin: int("Cool-down in minutes, 1 to 60."),
   },
   required: ["kind", "repeats"],
 };
@@ -162,8 +152,8 @@ const enduranceJson = {
   description: "A steady session (runs, long runs, rides): durationMin and/or distanceKm.",
   properties: {
     kind: { type: "string", enum: ["endurance"] },
-    distanceKm: { type: "number", minimum: 0.5, maximum: 300 },
-    durationMin: int(5, 600),
+    distanceKm: { type: "number", description: "Distance in km, 0.5 to 300." },
+    durationMin: int("Duration in minutes, 5 to 600."),
     targetPace: pace,
   },
   required: ["kind"],
@@ -175,28 +165,25 @@ export const DRAFT_REPLY_JSON_SCHEMA = {
   properties: {
     weeks: {
       type: "array",
-      minItems: 1,
-      maxItems: AI_PLAN_MAX_WEEKS,
+      description: `One entry per week, 1 to ${AI_PLAN_MAX_WEEKS}.`,
       items: {
         type: "object",
         properties: {
-          week: int(1, AI_PLAN_MAX_WEEKS, "1-based week number."),
+          week: int("1-based week number."),
           sessions: {
             type: "array",
-            maxItems: DRAFT_LIMITS.sessionsPerWeek,
+            description: `The week's sessions, at most ${DRAFT_LIMITS.sessionsPerWeek}.`,
             items: {
               type: "object",
               properties: {
-                weekday: int(0, 6, "0 = Monday … 6 = Sunday."),
+                weekday: int("0 = Monday … 6 = Sunday."),
                 type: { type: "string", enum: DRAFT_WORKOUT_TYPES },
                 durationMin: int(
-                  DRAFT_LIMITS.durationMin.min,
-                  DRAFT_LIMITS.durationMin.max,
-                  "Planned length of the whole session, in minutes.",
+                  `Planned length of the whole session in minutes, ${DRAFT_LIMITS.durationMin.min} to ${DRAFT_LIMITS.durationMin.max}.`,
                 ),
                 notes: {
                   type: "string",
-                  description: "One or two short sentences for the athlete: purpose and effort.",
+                  description: `One or two short sentences for the athlete: purpose and effort. At most ${DRAFT_LIMITS.notesMaxLength} characters.`,
                 },
                 structure: {
                   description:

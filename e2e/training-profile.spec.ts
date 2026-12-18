@@ -187,7 +187,7 @@ test("a trainer sees their student's training profile, read-only", async ({ page
   await profile.getByText("Training profile", { exact: true }).click();
   await expect(profile.getByText("Sore shoulder")).toBeVisible();
   await expect(profile).toContainText("Squat: 80 kg × 5");
-  await expect(profile).toContainText("Home (dumbbells/kettlebells)");
+  await expect(profile).toContainText("Home (dumbbells, kettlebells)");
   // Nothing to edit, and the calendar is still there below it.
   await expect(profile.getByRole("link")).toHaveCount(0);
   await expect(profile.getByText("Edit")).toHaveCount(0);
