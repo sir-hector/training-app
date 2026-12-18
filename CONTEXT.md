@@ -60,6 +60,10 @@ _Avoid_: Completed, finished, checked
 A date a user trains for, on their calendar: a race (with an optional distance in km), a test, or anything else, with a name and optional notes. Not a workout: it is never done, has no feedback and doesn't count in stats. The calendar counts down the days to every upcoming one ("23 days to go", in calendar days in the user's time zone). Only the calendar's owner adds, edits and deletes events; their trainer sees them read-only, with each student's next event on the Students list.
 _Avoid_: Goal, competition, target date, race (that's one kind of event)
 
+**Training profile**:
+What a user tells the app about their training, once and editable later: their goal (a race, optionally linked to one of their events, getting stronger, general fitness or losing weight, with an optional target), where they are now (experience, optional running and strength bests, limitations) and their availability (the weekdays they can train, sessions per week per sport, equipment). Asked in a short questionnaire after their first sign-in; until it's finished the calendar shows a dismissible reminder. Only its owner edits it; their trainer sees it read-only. It never holds body weight (that stays in daily check-ins, under weight sharing). The input for drafting plans.
+_Avoid_: Questionnaire (that's how it's asked), onboarding, athlete profile, intake
+
 ### Feedback
 
 **Workout feedback**:

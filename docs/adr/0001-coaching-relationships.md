@@ -8,6 +8,8 @@ Data access changes from "only your own rows" to "your own rows, plus your stude
 
 **Events** (the races and tests a student trains for) are the student's alone to add, edit and delete; the trainer sees them, and their countdown, read-only. They are the student's goals, not the trainer's plan, so unlike assigned workouts there is nothing for the trainer to add.
 
+A student's **training profile** (goal, current state, availability) follows the same rule as events: the student fills it in and edits it; their active trainer reads it, on the student's page; an ended trainer reads nothing.
+
 Body weight is the exception to "see everything": it is private by default and the student opts in per relationship (**weight sharing**, `share_weight` on the relationship); the trainer's check-in read masks the column in SQL until then, so it never reaches their browser.
 
 ## Considered Options
