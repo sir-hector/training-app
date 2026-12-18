@@ -25,6 +25,11 @@ async function createSession(userId: string, name: string): Promise<string> {
   await db`insert into users (id, name, email)
     values (${userId}, ${name}, ${`${userId}@test.invalid`})
     on conflict (id) do nothing`;
+  // Past the first-sign-in questionnaire, with the calendar's reminder closed,
+  // so specs start on the calendar. training-profile.spec.ts resets this.
+  await db`insert into training_profiles (user_id, reminder_dismissed_at)
+    values (${userId}, now())
+    on conflict (user_id) do nothing`;
   await db`insert into sessions (session_token, user_id, expires)
     values (${token}, ${userId}, ${expires})`;
   return token;
@@ -65,7 +70,7 @@ export function sessionStorageState(token: string, baseURL: string) {
 }
 
 export async function deleteTestUser(): Promise<void> {
-  // Sessions, workouts, events, plans, check-ins, invites, requests and coaching relationships cascade.
+  // Sessions, training profiles, workouts, events, plans, check-ins, invites, requests and coaching relationships cascade.
   await sql()`delete from users where id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
 }
 
@@ -157,4 +162,26 @@ export async function seedTestEvent(input: {
       ${input.kind ?? "race"}::event_kind, ${input.distanceM ?? null}, ${input.notes ?? null})
     returning id`;
   return row.id as string;
+}
+
+/** Make an e2e user brand new again: no training profile, so /app opens the questionnaire. */
+export async function resetTestTrainingProfile(userId: string = E2E_USER_ID): Promise<void> {
+  await sql()`delete from training_profiles where user_id = ${userId}`;
+}
+
+/** Put the e2e users back past the questionnaire with the reminder closed, as sessions start. */
+export async function restoreTestTrainingProfiles(): Promise<void> {
+  await sql()`delete from training_profiles where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+  await sql()`insert into training_profiles (user_id, reminder_dismissed_at)
+    select id, now() from users where id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}
+
+/** Save a finished training profile straight in the database (the second user's by default). */
+export async function seedTestTrainingProfile(
+  profile: Record<string, unknown>,
+  userId: string = E2E_USER2_ID,
+): Promise<void> {
+  await sql()`insert into training_profiles (user_id, profile, completed_at)
+    values (${userId}, ${JSON.stringify(profile)}::jsonb, now())
+    on conflict (user_id) do update set profile = excluded.profile, completed_at = now()`;
 }
