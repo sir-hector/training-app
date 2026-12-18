@@ -3,11 +3,13 @@ import { ReadinessChart } from "@/components/stats/readiness-chart";
 import { StatTile } from "@/components/stats/stat-tile";
 import { TypeBreakdown } from "@/components/stats/type-breakdown";
 import { DistanceChart } from "@/components/stats/distance-chart";
+import { ExerciseHistorySection } from "@/components/stats/exercise-history";
 import { LoadChart } from "@/components/stats/load-chart";
 import { WeeklyChart } from "@/components/stats/weekly-chart";
 import { WeightChart } from "@/components/stats/weight-chart";
 import { calendarCheckins, calendarWorkouts, type CalendarScope } from "@/lib/calendar";
 import { CHECKIN_SCALES } from "@/lib/checkin-form";
+import { calendarExerciseHistory } from "@/lib/exercise-history-repo";
 import { lastDaysRange, rollingAverage, seriesOf, trend } from "@/lib/checkin-stats";
 import {
   computeWorkoutStats,
@@ -41,10 +43,12 @@ export async function StatsView({ scope, today }: Props) {
   const trainer = scope.access === "trainer";
   const range = lastWeeksRange(today, WEEKS);
   const checkinRange = lastDaysRange(today, CHECKIN_WEEKS);
-  const [workouts, checkins, weightVisible] = await Promise.all([
+  const [workouts, checkins, weightVisible, exercises] = await Promise.all([
     calendarWorkouts.list(scope, range.from, range.to),
     calendarCheckins.list(scope, checkinRange.from, checkinRange.to),
     calendarCheckins.weightVisible(scope),
+    // All-time, not the 12 weeks: a record is measured against every earlier session.
+    calendarExerciseHistory.list(scope, today),
   ]);
   const stats = computeWorkoutStats(workouts, { ...range, today });
   const weight = weightVisible ? seriesOf(checkins, "weightKg") : null;
@@ -104,6 +108,8 @@ export async function StatsView({ scope, today }: Props) {
         Last {WEEKS} weeks: {plural(stats.totals.done, "workout")} done of {stats.totals.planned}{" "}
         planned. Workouts from today on never count as missed.
       </p>
+
+      <ExerciseHistorySection histories={exercises} trainer={trainer} />
 
       {weight && (
         <div className="bg-card rounded-xl border p-3 sm:p-5">

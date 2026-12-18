@@ -12,6 +12,7 @@ import {
   type CreateWorkoutState,
 } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
+import { PrBadge } from "@/components/workout-structure/pr-badge";
 import { isAssigned } from "@/lib/calendar/assigned";
 import {
   AlertDialog,
@@ -213,6 +214,9 @@ export function WorkoutDialog({
     });
   };
   const exercises = workout?.structure?.kind === "strength" ? workout.structure.exercises : [];
+  // Exercises this workout set a personal record in (computed on the server).
+  const records =
+    workout && calendar.records[workout.id]?.length ? calendar.records[workout.id] : null;
   const progress = exerciseProgress(workout?.structure);
 
   const errors = state.status === "error" ? state.fieldErrors : undefined;
@@ -291,6 +295,12 @@ export function WorkoutDialog({
                   </Button>
                 )}
               </div>
+            )}
+            {workout && records && (
+              <p data-slot="workout-records" className="flex min-w-0 items-center gap-2 text-sm">
+                <PrBadge label="Personal record" className="h-4 px-1 sm:h-5 sm:px-1.5 sm:text-xs" />
+                <span className="truncate">{records.join(", ")}</span>
+              </p>
             )}
             {toggleError && (
               <p role="alert" className="text-destructive text-sm">

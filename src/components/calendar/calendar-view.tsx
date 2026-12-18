@@ -3,6 +3,7 @@ import { MonthNav } from "@/components/calendar/month-nav";
 import { calendarComments, calendarWorkouts, creatorsOf, type CalendarScope } from "@/lib/calendar";
 import { getMonthGrid } from "@/lib/calendar-grid";
 import { checkinsRepo } from "@/lib/checkins-repo";
+import { calendarExerciseHistory } from "@/lib/exercise-history-repo";
 import { calendarEvents } from "@/lib/events";
 import { snapToMonday } from "@/lib/plan-dates";
 import type { StravaCalendar } from "@/lib/strava/suggestions";
@@ -65,7 +66,7 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
   const days = grid.weeks.flat();
   const from = days[0].iso;
   const to = days[days.length - 1].iso;
-  const [workouts, checkins, comments, events, upcoming] = await Promise.all([
+  const [workouts, checkins, comments, events, upcoming, records] = await Promise.all([
     calendarWorkouts.list(scope, from, to),
     // A trainer sees that the student checked in, never their weight.
     trainer
@@ -76,6 +77,8 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
     // Events: the month's, and every upcoming one for the countdown.
     calendarEvents.list(scope, from, to),
     calendarEvents.upcoming(scope, todayIso),
+    // Personal records set in this range, measured against all earlier sessions.
+    calendarExerciseHistory.records(scope, from, to, todayIso),
   ]);
   const creators = await creatorsOf(workouts);
 
@@ -100,6 +103,7 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
         basePath,
         creators,
         comments,
+        records,
         // Belt and braces: never hand Strava data to anyone but the owner.
         ...(scope.access === "owner" && strava && { strava }),
       }}

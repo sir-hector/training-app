@@ -5,6 +5,7 @@ import { useDraggable } from "@dnd-kit/react";
 import { Activity, Check, Flame, MessageCircle } from "lucide-react";
 import { setWorkoutDone } from "@/app/app/actions";
 import type { Workout } from "@/db/schema";
+import { PrBadge } from "@/components/workout-structure/pr-badge";
 import { isAssigned } from "@/lib/calendar/assigned";
 import { summarizeWithProgress } from "@/lib/workout-structure";
 import { WORKOUT_TYPE_META } from "@/lib/workout-types";
@@ -55,7 +56,11 @@ export function WorkoutCard({ workout, onEdit }: Props) {
   const stravaLabel = stravaMatches?.length
     ? `Strava activity to confirm${stravaMatches.length > 1 ? ` (${stravaMatches.length})` : ""}`
     : null;
+  // A personal record set by this (strength) workout, computed on the server.
+  const records = calendar.records[workout.id];
+  const recordLabel = records?.length ? `Personal record: ${records.join(", ")}` : null;
   const feedbackLabel = [
+    recordLabel,
     stravaLabel,
     effort !== null && `effort ${effort}`,
     pain && "pain",
@@ -218,6 +223,7 @@ export function WorkoutCard({ workout, onEdit }: Props) {
           <Activity className="size-2.5 sm:size-3" strokeWidth={3} aria-hidden />
         </span>
       )}
+      {recordLabel && <PrBadge label={recordLabel} />}
       {effort !== null && (
         <span
           data-slot="effort-badge"
