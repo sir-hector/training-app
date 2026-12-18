@@ -39,6 +39,7 @@ Inlane is a private, calendar-based training planner. Plan workouts on a month g
 - **Stats** (`/app/stats`): this week's done / planned, the last 4 weeks' completion rate, your current weekly streak, a 12-week planned-vs-done chart (inline SVG with a table view) and a breakdown by workout type. Workouts from today on never count as missed
 - **Calendar subscription** (Settings): a private iCal URL (`/api/calendar/<token>`) for Google Calendar, Apple Calendar or Outlook, with your workouts from 90 days back to a year ahead as all-day events, assigned workouts included. The URL is shown once (the database keeps only its SHA-256), can be reset (the old URL 404s at once) or turned off, and never carries workout feedback or check-ins
 - **Training profile** (`/app/training-profile`): a short step-by-step questionnaire after the first sign-in (goal, current state, weekly availability), skippable at any point; until it's finished the calendar shows a dismissible reminder. Editable from Settings; an active trainer sees it read-only on the student's page
+- **Draft a plan with AI** (`/app/plans/draft`, optional, see [AI plan drafts](#ai-plan-drafts)): from your training profile, an AI drafts a multi-week plan (up to 16 weeks; a race goal's plan ends in the race's week). After a one-time consent screen that says what is sent and to whom, the draft streams its progress and opens in the plan editor marked "Drafted by AI — review before applying"; you edit it and apply it like any plan. Five drafts a day; nothing reaches the calendar on its own
 - **Optimistic UI**: changes appear instantly and reconcile with the server
 - **Google sign-in** with database sessions; every query is scoped to the signed-in user
 - **Strava** (optional, see [Strava](#strava)): connect in Settings to import your last 30 days of activities and keep them in sync. Visible only to you, never to your trainer. A matching activity shows up on your workout as a **Strava suggestion**: **Use this** marks it done and fills duration and distance (keeping anything you already entered); an activity with no matching workout gets a quiet chip on its day to **Add as done workout**
@@ -69,6 +70,7 @@ See [`PRD.md`](./PRD.md) for the full design record and the reasoning behind eac
 - **`src/lib/plans-repo`**: the only module that touches `plans` and `plan_days`. Same rule as `workouts-repo`: **every method takes `userId` first**; plan days are scoped through their plan, and someone else's plan behaves as missing. `applyToCalendar` writes all workouts in a single multi-row `INSERT`, so it's all or nothing (the `neon-http` driver has no interactive transactions; shrinking a plan uses `db.batch`, which runs in one transaction).
 - **`src/lib/ical`**: a small, dependency-free RFC 5545 writer (escaping, 75-octet folding on UTF-8 boundaries, all-day events) and the workout-to-event mapping. Pure, fully unit-tested. **`src/lib/calendar-feed`** stores feed tokens (hashed) and builds a user's feed; `src/app/api/calendar/[token]/route.ts` serves it without a session.
 - **`src/lib/workouts-repo`**: the only module that touches the `workouts` table. **Every method takes `userId` first**, so no code path can read or change another user's data. Integration tests guard this.
+- **`src/lib/ai`**: provider-agnostic plan drafting. `draftPlan(profile, race, options)` builds a request of training data only (`request.ts`), a prompt (`prompt.ts`), asks a `PlanDraftProvider`, and checks the reply in code (`validate.ts`: the workout-structure schemas, available weekdays, sessions per sport, minutes per day), retrying once with the problems fed back. Providers: Gemini (`gemini.ts`, the only file that imports the Google SDK) and a deterministic fake (`fake.ts`). **`src/lib/plan-drafts`** adds consent, the daily limit and saving the draft as a plan; `src/app/app/api/plan-drafts/route.ts` streams a draft's progress.
 - **`src/lib/training-profile`**: the training profile's Zod schema, choices and limits (`schema.ts`, pure and the input for plan drafting), questionnaire draft helpers (`form.ts`), and its data access (`index.ts`): owner writes, active trainer reads.
 - **`src/app/app/actions.ts`** and **`src/app/app/plans/actions.ts`**: server actions. Each resolves `auth()` first, validates with Zod, then calls the repo.
 - **`src/components/calendar`**: `MonthGrid`, `DayCell`, `WorkoutCard`, `WorkoutDialog`. Display and interaction only.
@@ -281,6 +283,40 @@ flyctl secrets set -a training-app-hector \
   EMAIL_FROM="Inlane <noreply@mail.example.com>"
 ```
 
+## AI plan drafts
+
+"Draft a plan with AI" turns the user's training profile into a plan through Google's Gemini API on
+its free tier, with the official [Google Gen AI SDK](https://www.npmjs.com/package/@google/genai)
+(`src/lib/ai/gemini.ts`). The provider sits behind one interface, so another one (Claude, say) is a
+new file in `src/lib/ai` and a value of `AI_PROVIDER`.
+
+**Privacy.** The prompt holds training data only: goal kind and target, experience, running numbers,
+lifts, limitations text, available days and minutes, sessions per sport, equipment, and for a race
+goal its distance and weekday. Never the user's name, email or id, and never event names or dates.
+`src/lib/ai/prompt.test.ts` guards this. Google may use free-tier prompts to improve its products,
+which the one-time consent screen says before the first draft.
+
+**Checks.** The reply must parse with the plan-day and workout-structure Zod schemas, put sessions
+only on available weekdays, match the profile's sessions per sport every week (a race week may hold
+fewer, none on or after race day), and keep each day within its minutes. A bad reply is sent back
+once with the problems listed; a second bad one is an error. Each user gets 5 drafts a day (their
+calendar day); a draft Google couldn't answer (quota, outage) doesn't count, and a rate limit shows
+as "The AI's free quota is used up for the moment".
+
+Without `GEMINI_API_KEY` a deterministic fake drafts instead (`src/lib/ai/fake.ts`), so dev, CI and
+e2e never call Google. In production (`NEXT_PUBLIC_APP_ENV=production`) drafting stays hidden until
+the key is set, rather than passing a fake plan off as an AI one.
+
+| Variable         | What it is                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY` | Google AI Studio → Get API key (free tier, no billing needed). Turns Gemini drafting on.          |
+| `GEMINI_MODEL`   | Optional, default `gemini-3.8-flash`. Any Gemini model with structured output, e.g. a Flash-Lite. |
+| `AI_PROVIDER`    | Optional: `gemini` or `fake`. Unset picks Gemini when the key is set, else the fake.              |
+
+```bash
+flyctl secrets set -a training-app-hector GEMINI_API_KEY=<ai studio api key>
+```
+
 ## Project layout
 
 ```
@@ -289,14 +325,17 @@ src/
     page.tsx              # Landing / sign-in
     app/                  # Protected calendar (page + server actions)
       stats/              # Protected stats page
-      plans/              # Plan list, plan editor ([id]), plan server actions
+      plans/              # Plan list, plan editor ([id]), AI draft (draft/), plan server actions
+      api/plan-drafts/    # Streams an AI draft's progress
     api/auth/             # Auth.js route handler
   auth.ts                 # Auth.js config: auth(), signIn, signOut
   proxy.ts                # Route guard for /app/* (optimistic; pages re-check)
   db/                     # Drizzle client + schema
   lib/
+    ai/                   # Provider-agnostic AI plan drafting (Gemini, fake) + unit tests
     calendar-grid/        # Pure month-grid builder + unit tests
     plan-dates/           # Pure plan date math (Monday start, day offsets) + unit tests
+    plan-drafts/          # AI draft consent, daily limit, saving + integration tests
     plans-repo/           # User-scoped plan templates + integration tests
     workout-form/         # Shared server-side workout form parsing + unit tests
     workout-stats/        # Pure weekly stats, completion rate, streak + unit tests
