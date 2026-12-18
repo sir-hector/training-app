@@ -56,3 +56,31 @@ export function matchPlanToCalendar<P extends DatedWorkout>(
 
   return { toInsert, skipped, untouched: inRange - skipped.length };
 }
+
+/** The dates plan days may land on, inclusive "YYYY-MM-DD" bounds. */
+export type DateWindow = { from: string; to: string };
+
+export type WindowSplit<P extends { date: string }> = {
+  /** Planned workouts inside the window, in their original order. */
+  inside: P[];
+  /** Left out because they fall before `from` (dropped first weeks). */
+  before: number;
+  /** Left out because they fall after `to` (after the event). */
+  after: number;
+};
+
+/** Keep the planned workouts dated inside `window`; count the rest on each side. */
+export function splitByWindow<P extends { date: string }>(
+  planned: readonly P[],
+  window: DateWindow,
+): WindowSplit<P> {
+  const inside: P[] = [];
+  let before = 0;
+  let after = 0;
+  for (const p of planned) {
+    if (p.date < window.from) before++;
+    else if (p.date > window.to) after++;
+    else inside.push(p);
+  }
+  return { inside, before, after };
+}
