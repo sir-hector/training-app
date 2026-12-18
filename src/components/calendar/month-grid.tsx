@@ -1,6 +1,6 @@
 "use client";
 
-import type { DailyCheckin, Workout } from "@/db/schema";
+import type { CalendarEvent, DailyCheckin, Workout } from "@/db/schema";
 import { WEEKDAYS, type MonthGrid as MonthGridData } from "@/lib/calendar-grid";
 import type { ReadinessCheckin } from "@/lib/checkins-repo";
 import { DayCell } from "./day-cell";
@@ -14,9 +14,11 @@ type Props = {
   workouts: Workout[];
   /** Daily check-ins covering the same range (weight-free for a trainer's view). */
   checkins: (DailyCheckin | ReadinessCheckin)[];
+  /** Events covering the same range. */
+  events: CalendarEvent[];
 };
 
-export function MonthGrid({ grid, todayIso, workouts, checkins }: Props) {
+export function MonthGrid({ grid, todayIso, workouts, checkins, events }: Props) {
   // Dragging a card to another day moves it here at once (see `workout-drag`).
   const { visible, move, status } = useWorkoutMoves(workouts);
   const days = grid.weeks.flat();
@@ -27,6 +29,12 @@ export function MonthGrid({ grid, todayIso, workouts, checkins }: Props) {
     else byDay.set(w.date, [w]);
   }
   const checkinByDay = new Map(checkins.map((c) => [c.date, c]));
+  const eventsByDay = new Map<string, CalendarEvent[]>();
+  for (const e of events) {
+    const list = eventsByDay.get(e.date);
+    if (list) list.push(e);
+    else eventsByDay.set(e.date, [e]);
+  }
 
   return (
     <WorkoutDragProvider days={days.map((d) => d.iso)} onMove={move}>
@@ -55,6 +63,7 @@ export function MonthGrid({ grid, todayIso, workouts, checkins }: Props) {
               todayIso={todayIso}
               workouts={byDay.get(day.iso) ?? []}
               checkin={checkinByDay.get(day.iso)}
+              events={eventsByDay.get(day.iso) ?? []}
             />
           ))}
         </div>

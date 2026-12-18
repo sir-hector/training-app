@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { useWorkoutFields, WorkoutFields } from "@/components/workout-form/workout-fields";
+import { AddKindToggle } from "./add-kind-toggle";
 import { useCalendar } from "./calendar-context";
 import { RepeatWeeklyField } from "./repeat-weekly-field";
 import { WorkoutCommentsSection } from "./workout-comments-section";
@@ -76,13 +77,22 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   /** Called inside a transition so the cell can reflect the change at once. */
   onOptimistic: (change: OptimisticChange) => void;
+  /** Add mode on the owner's calendar: switch the dialog to "Add event". */
+  onAddEvent?: () => void;
 };
 
 /**
  * Add or edit a workout. The parent remounts this per opening (via `key`),
  * so form state never leaks between openings.
  */
-export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimistic }: Props) {
+export function WorkoutDialog({
+  dateIso,
+  workout,
+  open,
+  onOpenChange,
+  onOptimistic,
+  onAddEvent,
+}: Props) {
   const calendar = useCalendar();
   const editing = workout !== undefined;
   // A trainer may change only the workouts they added; the server enforces
@@ -219,6 +229,13 @@ export function WorkoutDialog({ dateIso, workout, open, onOpenChange, onOptimist
           {calendar.ownerId && <input type="hidden" name="owner" value={calendar.ownerId} />}
           <input type="hidden" name="structure" value={fields.structureJson} />
           <DialogHeader>
+            {onAddEvent && !editing && (
+              <AddKindToggle
+                value="workout"
+                onChange={(next) => next === "event" && onAddEvent()}
+                disabled={busy}
+              />
+            )}
             <DialogTitle>
               {readOnly ? "Workout" : editing ? "Edit workout" : "Add workout"}
             </DialogTitle>

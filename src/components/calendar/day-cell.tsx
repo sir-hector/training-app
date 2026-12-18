@@ -2,13 +2,16 @@
 
 import { useOptimistic, useState } from "react";
 import { useDroppable } from "@dnd-kit/react";
-import type { DailyCheckin, Workout } from "@/db/schema";
+import type { CalendarEvent, DailyCheckin, Workout } from "@/db/schema";
 import type { GridDay } from "@/lib/calendar-grid";
 import type { ReadinessCheckin } from "@/lib/checkins-repo";
 import { cn } from "@/lib/utils";
 import { useCalendar } from "./calendar-context";
 import type { StravaSuggestion } from "@/lib/strava/suggestions";
+import type { AddKind } from "./add-kind-toggle";
 import { CheckinDialog } from "./checkin-dialog";
+import { EventCard } from "./event-card";
+import { EventDialog } from "./event-dialog";
 import { StravaActivityDialog } from "./strava-activity-dialog";
 import { activityName } from "./strava-suggestions-section";
 import { WorkoutCard } from "./workout-card";
@@ -25,13 +28,16 @@ type Props = {
    * weight-free `ReadinessCheckin`; only the owner can open it.
    */
   checkin?: DailyCheckin | ReadinessCheckin;
+  /** This day's events, shown above the workouts. */
+  events: CalendarEvent[];
 };
 
 /**
- * One calendar cell. Clicking empty space adds a workout; clicking a card
- * edits it; clicking the check-in dot edits that day's check-in.
+ * One calendar cell. Clicking empty space adds a workout (or, on the
+ * owner's calendar, an event); clicking a card edits it; clicking an event
+ * opens it; clicking the check-in dot edits that day's check-in.
  */
-export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
+export function DayCell({ day, isToday, todayIso, workouts, checkin, events }: Props) {
   // Check-ins are the owner's own report: a trainer sees the dot, not the
   // form, and never gets the weight (the readiness read has no such column).
   const calendar = useCalendar();
@@ -42,6 +48,10 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
   const editableCheckin = ownCalendar && checkin && "weightKg" in checkin ? checkin : undefined;
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Workout | undefined>(undefined);
+  // Which dialog `open` shows: a workout's, or an event's. Adding starts as a
+  // workout; the owner can switch the add dialog to an event.
+  const [kind, setKind] = useState<AddKind>("workout");
+  const [editingEvent, setEditingEvent] = useState<CalendarEvent | undefined>(undefined);
   // Bumped on every open so the dialog remounts with a fresh form.
   const [session, setSession] = useState(0);
   const [checkinOpen, setCheckinOpen] = useState(false);
@@ -65,7 +75,16 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
   );
 
   const openDialog = (workout?: Workout) => {
+    setKind("workout");
+    setEditingEvent(undefined);
     setEditing(workout);
+    setSession((n) => n + 1);
+    setOpen(true);
+  };
+  const openEvent = (event: CalendarEvent) => {
+    setKind("event");
+    setEditing(undefined);
+    setEditingEvent(event);
     setSession((n) => n + 1);
     setOpen(true);
   };
@@ -80,7 +99,7 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
         ref={dropRef}
         role="gridcell"
         data-drop-target={isDropTarget || undefined}
-        aria-label={`${day.iso}, ${visible.length} workout${visible.length === 1 ? "" : "s"}${checkin ? ", checked in" : ""}`}
+        aria-label={`${day.iso}, ${visible.length} workout${visible.length === 1 ? "" : "s"}${events.length > 0 ? `, ${events.length} event${events.length === 1 ? "" : "s"}` : ""}${checkin ? ", checked in" : ""}`}
         aria-current={isToday ? "date" : undefined}
         tabIndex={0}
         onClick={() => openDialog()}
@@ -134,8 +153,11 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
             </button>
           )}
         </div>
-        {(visible.length > 0 || stravaChips.length > 0) && (
+        {(events.length > 0 || visible.length > 0 || stravaChips.length > 0) && (
           <div className="flex min-w-0 flex-col gap-0.5">
+            {events.map((e) => (
+              <EventCard key={e.id} event={e} todayIso={todayIso} onOpen={() => openEvent(e)} />
+            ))}
             {visible.map((w) => (
               <WorkoutCard key={w.id} workout={w} onEdit={() => openDialog(w)} />
             ))}
@@ -167,16 +189,31 @@ export function DayCell({ day, isToday, todayIso, workouts, checkin }: Props) {
           </div>
         )}
       </div>
-      <WorkoutDialog
-        key={session}
-        dateIso={day.iso}
-        // The live (optimistic, then revalidated) row, so changes made without
-        // closing the dialog (ticking exercises off) show up in it.
-        workout={editing && (visible.find((w) => w.id === editing.id) ?? editing)}
-        open={open}
-        onOpenChange={setOpen}
-        onOptimistic={applyOptimistic}
-      />
+      {kind === "event" ? (
+        <EventDialog
+          key={session}
+          dateIso={day.iso}
+          // The revalidated row, if it's still on this day.
+          event={editingEvent && (events.find((e) => e.id === editingEvent.id) ?? editingEvent)}
+          todayIso={todayIso}
+          open={open}
+          onOpenChange={setOpen}
+          onAddWorkout={ownCalendar && !editingEvent ? () => setKind("workout") : undefined}
+        />
+      ) : (
+        <WorkoutDialog
+          key={session}
+          dateIso={day.iso}
+          // The live (optimistic, then revalidated) row, so changes made without
+          // closing the dialog (ticking exercises off) show up in it.
+          workout={editing && (visible.find((w) => w.id === editing.id) ?? editing)}
+          open={open}
+          onOpenChange={setOpen}
+          onOptimistic={applyOptimistic}
+          // Only the owner adds events (a trainer's view is read-only).
+          onAddEvent={ownCalendar && !editing ? () => setKind("event") : undefined}
+        />
+      )}
       {stravaActivity && (
         <StravaActivityDialog
           key={`${stravaActivity.id}-${stravaSession}`}
