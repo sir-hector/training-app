@@ -31,7 +31,7 @@ const LINKS: { section: Section; href: string; label: string; icon: LucideIcon }
  * waiting, with a count badge for the latter; the lookups happen here so
  * pages don't each need them.
  */
-export async function AppNav({ current, userId }: { current: Section; userId: string }) {
+export async function AppNav({ current, userId }: { current?: Section; userId: string }) {
   const [students, requestCount] = await Promise.all([
     coaching.studentsOf(userId),
     coaching.pendingRequestCount(userId),
