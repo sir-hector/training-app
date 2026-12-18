@@ -167,6 +167,47 @@ export const plansRepo = {
     return row;
   },
 
+  /**
+   * Create a plan with all its days at once, marked as drafted by AI (see
+   * `lib/plan-drafts`). One transaction: the plan and every day, or nothing.
+   * Days must be inside the plan's weeks; structures are validated by the caller.
+   */
+  async createDrafted(
+    userId: string,
+    input: CreatePlanInput & { days: PlanDayInput[] },
+  ): Promise<Plan> {
+    checkWeeks(input.weeks);
+    for (const day of input.days) {
+      checkDayPosition(day.weekIndex, day.dayOfWeek);
+      if (day.weekIndex >= input.weeks) {
+        throw new RangeError(`weekIndex ${day.weekIndex} is outside a ${input.weeks}-week plan`);
+      }
+    }
+    const id = crypto.randomUUID();
+    const insertPlan = db
+      .insert(plans)
+      .values({ id, userId, name: input.name.trim(), weeks: input.weeks, draftedByAi: true })
+      .returning();
+    if (input.days.length === 0) {
+      const [row] = await insertPlan;
+      return row;
+    }
+    const [[row]] = await db.batch([
+      insertPlan,
+      db.insert(planDays).values(
+        input.days.map((d) => ({
+          planId: id,
+          weekIndex: d.weekIndex,
+          dayOfWeek: d.dayOfWeek,
+          type: d.type,
+          notes: normalizeNotes(d.notes),
+          structure: d.structure ? withoutExerciseDone(d.structure) : null,
+        })),
+      ),
+    ]);
+    return row;
+  },
+
   /** The user's plans, newest first, each with its number of plan workouts. */
   async list(userId: string): Promise<PlanSummary[]> {
     return db

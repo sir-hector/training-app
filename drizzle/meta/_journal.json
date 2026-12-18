@@ -113,6 +113,13 @@
       "when": 1797593886462,
       "tag": "0015_training_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797597140522,
+      "tag": "0016_ai_plan_drafts",
+      "breakpoints": true
     }
   ]
 }
