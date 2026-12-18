@@ -6,11 +6,15 @@ import { commentsRepo, type CommentSummary, type WorkoutComment } from "@/lib/co
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
 import { plansRepo, type ApplyPreview, type ApplyResult } from "@/lib/plans-repo";
+import { addDays } from "@/lib/plan-dates";
+import { sameWeekdayIn, weeklyDates } from "@/lib/workout-copies";
+import { withoutExerciseDone } from "@/lib/workout-structure";
 import {
   workoutsRepo,
   type CreateWorkoutInput,
   type UpdateWorkoutPatch,
   type Workout,
+  type WorkoutFields,
   type WorkoutScope,
 } from "@/lib/workouts-repo";
 
@@ -56,6 +60,7 @@ export async function resolveCalendar(
  * | Edit/delete workouts the trainer added  | yes     | yes     |
  * | Edit/delete workouts the student added  | no      | yes     |
  * | Apply a plan (adds assigned workouts)   | yes     | yes     |
+ * | Repeat weekly / copy a week (adds them) | yes     | yes     |
  * | Mark done / tick exercises / feedback   | no      | yes     |
  * | Read and post workout comments          | yes     | yes     |
  * | Delete a workout comment                | own     | own     |
@@ -101,6 +106,77 @@ export const calendarWorkouts = {
   /** False when the workout isn't on this calendar, or the viewer may not delete it. */
   delete(scope: CalendarScope, id: string): Promise<boolean> {
     return workoutsRepo.delete(scope.ownerId, id, writeScope(scope));
+  },
+
+  /**
+   * Add a workout plus `weeks` weekly copies of it ("repeat every week"),
+   * all recorded as added by the viewer, in one insert. Returns the
+   * workout itself (the first) and how many copies were made.
+   */
+  async createRepeated(
+    scope: CalendarScope,
+    input: Omit<CreateWorkoutInput, "createdBy">,
+    weeks: number,
+  ): Promise<{ workout: Workout; copies: number }> {
+    const createdBy = scope.viewerId;
+    const copy = { ...input, createdBy, structure: withoutExerciseDone(input.structure) };
+    const [workout, ...copies] = await workoutsRepo.createMany(scope.ownerId, [
+      { ...input, createdBy },
+      ...weeklyDates(input.date, weeks).map((date) => ({ ...copy, date })),
+    ]);
+    return { workout, copies: copies.length };
+  },
+
+  /**
+   * Save a workout and add `weeks` weekly copies of it, all or nothing. The
+   * same rule as `update`: null (nothing written) when the workout isn't on
+   * this calendar or the viewer may not edit it. Copies are the viewer's.
+   */
+  updateAndRepeat(
+    scope: CalendarScope,
+    id: string,
+    fields: WorkoutFields,
+    weeks: number,
+  ): Promise<{ workout: Workout; copies: number } | null> {
+    return workoutsRepo.updateAndRepeat(
+      scope.ownerId,
+      id,
+      fields,
+      weeks,
+      scope.viewerId,
+      writeScope(scope),
+    );
+  },
+
+  /**
+   * Copy every workout of the week starting `sourceMonday` onto each week
+   * in `targetMondays`, same weekday, in one insert. "Add workouts" in
+   * bulk: any workout the viewer can see is copied, whoever added it, and
+   * every copy is recorded as added by the viewer, so a trainer's copies
+   * are assigned workouts they can edit. A copy is a fresh planned workout
+   * (exercise ticks cleared, never done, no feedback, no comments, no
+   * Strava link). Returns how many were created.
+   */
+  async copyWeek(
+    scope: CalendarScope,
+    sourceMonday: string,
+    targetMondays: readonly string[],
+  ): Promise<number> {
+    const source = await workoutsRepo.listByDateRange(
+      scope.ownerId,
+      sourceMonday,
+      addDays(sourceMonday, 6),
+    );
+    const copies = targetMondays.flatMap((monday) =>
+      source.map((w) => ({
+        createdBy: scope.viewerId,
+        date: sameWeekdayIn(w.date, monday),
+        type: w.type,
+        notes: w.notes,
+        structure: withoutExerciseDone(w.structure),
+      })),
+    );
+    return (await workoutsRepo.createMany(scope.ownerId, copies)).length;
   },
 
   /** Whether the viewer may edit or delete `workout` (for the UI; the repo enforces it). */

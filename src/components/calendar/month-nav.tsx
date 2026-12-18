@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,10 +28,13 @@ export function MonthNav({
   year,
   month,
   basePath = "/app",
+  actions,
 }: {
   year: number;
   month: number;
   basePath?: string;
+  /** Calendar-wide actions (e.g. "Copy week"), shown beside "Next month". */
+  actions?: ReactNode;
 }) {
   return (
     <nav className="flex items-center justify-between gap-2" aria-label="Month navigation">
@@ -46,15 +50,18 @@ export function MonthNav({
       <h2 className="font-heading text-lg font-semibold tracking-tight tabular-nums sm:text-xl">
         {MONTHS[month - 1]} {year}
       </h2>
-      <Button
-        variant="outline"
-        size="icon"
-        aria-label="Next month"
-        nativeButton={false}
-        render={<Link href={monthHref(basePath, nextMonth(year, month))} />}
-      >
-        <ChevronRight />
-      </Button>
+      <div className="flex items-center gap-2">
+        {actions}
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Next month"
+          nativeButton={false}
+          render={<Link href={monthHref(basePath, nextMonth(year, month))} />}
+        >
+          <ChevronRight />
+        </Button>
+      </div>
     </nav>
   );
 }

@@ -9,6 +9,7 @@ import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { parseCommentBody } from "@/lib/comments/body";
 import { getToday } from "@/lib/today/server";
+import { copyWeekTargets, repeatWeeks } from "@/lib/workout-copies";
 import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedback";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { parseMoveRequest } from "@/lib/workout-move";
@@ -28,7 +29,35 @@ const updateWorkoutSchema = createWorkoutSchema.extend({
 });
 
 export type CreateWorkoutState =
-  { status: "idle" } | WorkoutFormError | { status: "success"; workoutId: string };
+  | { status: "idle" }
+  | WorkoutFormError
+  | {
+      status: "success";
+      workoutId: string;
+      /** Weekly copies made by "Repeat every week until". */
+      copies?: number;
+    };
+
+/**
+ * The optional "Repeat every week until" field: how many weekly copies to
+ * make after a workout on `date` (0 when it's empty), or the form error.
+ */
+function parseRepeat(
+  raw: FormDataEntryValue | null,
+  date: string,
+): { ok: true; weeks: number } | { ok: false; error: WorkoutFormError } {
+  if (raw === null || raw === "") return { ok: true, weeks: 0 };
+  const checked = repeatWeeks(date, typeof raw === "string" ? raw : "");
+  if (checked.ok) return checked;
+  return {
+    ok: false,
+    error: {
+      status: "error",
+      message: "Please fix the highlighted fields.",
+      fieldErrors: { repeatUntil: checked.message },
+    },
+  };
+}
 
 export async function createWorkout(
   _prev: CreateWorkoutState,
@@ -50,8 +79,22 @@ export async function createWorkout(
   );
   if (!parsed.ok) return parsed.error;
 
+  const repeat = parseRepeat(formData.get("repeatUntil"), parsed.data.date);
+  if (!repeat.ok) return repeat.error;
+
   const scope = await resolveTarget(session.user.id, formData.get("owner"));
   if (!scope) return { status: "error", message: "Calendar not found." };
+
+  if (repeat.weeks > 0) {
+    // The workout and its copies in one insert: all or nothing.
+    const { workout, copies } = await calendarWorkouts.createRepeated(
+      scope,
+      parsed.data,
+      repeat.weeks,
+    );
+    revalidateCalendar(scope);
+    return { status: "success", workoutId: workout.id, copies };
+  }
 
   const workout = await calendarWorkouts.create(scope, parsed.data);
   revalidateCalendar(scope);
@@ -161,10 +204,27 @@ export async function updateWorkout(
   );
   if (!parsed.ok) return parsed.error;
 
+  const repeat = parseRepeat(formData.get("repeatUntil"), parsed.data.date);
+  if (!repeat.ok) return repeat.error;
+
   const scope = await resolveTarget(session.user.id, formData.get("owner"));
   if (!scope) return { status: "error", message: "Workout not found." };
 
   const { workoutId, ...patch } = parsed.data;
+  if (repeat.weeks > 0) {
+    // The save and the copies in one batch, matched like the update: a
+    // trainer repeats only workouts they added, and a miss writes nothing.
+    const saved = await calendarWorkouts.updateAndRepeat(
+      scope,
+      workoutId,
+      { ...patch, notes: patch.notes ?? null },
+      repeat.weeks,
+    );
+    if (!saved) return { status: "error", message: "Workout not found." };
+    revalidateCalendar(scope);
+    return { status: "success", workoutId: saved.workout.id, copies: saved.copies };
+  }
+
   // A trainer's update matches only workouts they added (WHERE created_by).
   const updated = await calendarWorkouts.update(scope, workoutId, {
     ...patch,
@@ -176,6 +236,55 @@ export async function updateWorkout(
 
   revalidateCalendar(scope);
   return { status: "success", workoutId: updated.id };
+}
+
+const copyWeekSchema = z.object({
+  sourceMonday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  targetMonday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weeks: z.number().int(),
+});
+
+export type CopyWeekResult = { ok: true; created: number } | { ok: false; message: string };
+
+/**
+ * Copy every workout of the Monday–Sunday week starting `sourceMonday` to
+ * the week starting `targetMonday` and the `weeks - 1` weeks after it (at
+ * most `COPY_WEEK_MAX_WEEKS`), all or nothing. `ownerId` names a student's
+ * calendar; omitted, it's the viewer's own. Copies are planned workouts
+ * added by the viewer, so a trainer's copies are assigned workouts.
+ */
+export async function copyWeek(
+  sourceMonday: string,
+  targetMonday: string,
+  weeks: number,
+  ownerId?: string,
+): Promise<CopyWeekResult> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return { ok: false, message: "You must be signed in." };
+  }
+
+  const parsed = copyWeekSchema.safeParse({ sourceMonday, targetMonday, weeks });
+  if (!parsed.success) return { ok: false, message: "Invalid request." };
+  const targets = copyWeekTargets(
+    parsed.data.sourceMonday,
+    parsed.data.targetMonday,
+    parsed.data.weeks,
+  );
+  if (!targets.ok) return { ok: false, message: targets.message };
+
+  const scope = await resolveTarget(session.user.id, ownerId);
+  if (!scope) return { ok: false, message: "Calendar not found." };
+
+  const created = await calendarWorkouts.copyWeek(
+    scope,
+    parsed.data.sourceMonday,
+    targets.targetMondays,
+  );
+  if (created === 0) return { ok: false, message: "There are no workouts in that week." };
+
+  revalidateCalendar(scope);
+  return { ok: true, created };
 }
 
 export type DeleteWorkoutResult = { ok: true } | { ok: false; message: string };

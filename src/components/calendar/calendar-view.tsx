@@ -3,8 +3,10 @@ import { MonthNav } from "@/components/calendar/month-nav";
 import { calendarComments, calendarWorkouts, creatorsOf, type CalendarScope } from "@/lib/calendar";
 import { getMonthGrid } from "@/lib/calendar-grid";
 import { checkinsRepo } from "@/lib/checkins-repo";
+import { snapToMonday } from "@/lib/plan-dates";
 import type { StravaCalendar } from "@/lib/strava/suggestions";
 import { CalendarProvider } from "./calendar-context";
+import { CopyWeekDialog, type CopyableWeek } from "./copy-week-dialog";
 
 const MONTH_PARAM = /^(\d{4})-(\d{2})$/;
 
@@ -72,6 +74,18 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
   ]);
   const creators = await creatorsOf(workouts);
 
+  // "Copy week" offers the grid's weeks; it opens on today's week when it's
+  // shown, otherwise on the week of the month's first day.
+  const copyableWeeks: CopyableWeek[] = grid.weeks.map((week) => ({
+    monday: week[0].iso,
+    count: workouts.filter((w) => w.date >= week[0].iso && w.date <= week[6].iso).length,
+  }));
+  const todaysMonday = snapToMonday(todayIso);
+  const defaultMonday = copyableWeeks.some((w) => w.monday === todaysMonday)
+    ? todaysMonday
+    : (grid.weeks.find((week) => week.some((d) => d.inMonth && d.day === 1)) ?? grid.weeks[0])[0]
+        .iso;
+
   return (
     <CalendarProvider
       value={{
@@ -85,7 +99,12 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
         ...(scope.access === "owner" && strava && { strava }),
       }}
     >
-      <MonthNav year={year} month={month} basePath={basePath} />
+      <MonthNav
+        year={year}
+        month={month}
+        basePath={basePath}
+        actions={<CopyWeekDialog weeks={copyableWeeks} defaultMonday={defaultMonday} />}
+      />
       <MonthGrid grid={grid} todayIso={todayIso} workouts={workouts} checkins={checkins} />
     </CalendarProvider>
   );
