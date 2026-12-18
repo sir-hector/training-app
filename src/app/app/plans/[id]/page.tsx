@@ -12,6 +12,7 @@ import { PlanGrid } from "@/components/plans/plan-grid";
 import { PlanSettings } from "@/components/plans/plan-settings";
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
+import { eventsRepo, upcomingEventsOfStudents, type EventOption } from "@/lib/events";
 import { plansRepo } from "@/lib/plans-repo";
 
 export const metadata: Metadata = {
@@ -37,7 +38,19 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
     getToday(),
     coaching.studentsOf(session.user.id),
   ]);
-  const students = relationships.map((r) => ({ id: r.student.id, name: displayName(r.student) }));
+  // Upcoming events to end the plan on: the user's own, and each student's
+  // (read-only; the apply action checks the event again).
+  const studentIds = relationships.map((r) => r.student.id);
+  const [ownEvents, studentEvents] = await Promise.all([
+    eventsRepo.upcoming(session.user.id, today),
+    upcomingEventsOfStudents(session.user.id, studentIds, today),
+  ]);
+  const option = ({ id, date, name, kind }: EventOption): EventOption => ({ id, date, name, kind });
+  const students = relationships.map((r) => ({
+    id: r.student.id,
+    name: displayName(r.student),
+    events: studentEvents.get(r.student.id) ?? [],
+  }));
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl flex-col gap-5 px-3 py-4 sm:p-8">
@@ -70,6 +83,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           weeks={plan.weeks}
           workoutCount={plan.days.length}
           todayIso={today}
+          events={ownEvents.map(option)}
           students={students}
         />
       </div>

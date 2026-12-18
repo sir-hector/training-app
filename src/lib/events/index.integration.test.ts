@@ -22,7 +22,13 @@ import { coachingRelationships, events, users } from "@/db/schema";
 import { resolveCalendar, type CalendarScope } from "@/lib/calendar";
 import { coaching } from "@/lib/coaching";
 import { studentInsights } from "@/lib/student-insights";
-import { calendarEvents, canEditEvents, eventsRepo, nextEventsOfStudents } from "./index";
+import {
+  calendarEvents,
+  canEditEvents,
+  eventsRepo,
+  nextEventsOfStudents,
+  upcomingEventsOfStudents,
+} from "./index";
 import type { EventFields } from "./form";
 
 const run = crypto.randomUUID().slice(0, 8);
@@ -205,12 +211,42 @@ describe("trainer", () => {
     expect(insight.nextEvent?.id).toBe(next!.id);
   });
 
+  it("finds one of the student's events, but not another user's, to end a plan on", async () => {
+    const theirs = await calendarEvents.create(await ownerB(), MARATHON);
+    const bystanders = await eventsRepo.create(C, { ...MARATHON, name: "C's race" });
+    const own = await eventsRepo.create(A, { ...MARATHON, name: "Trainer's race" });
+    const s = await trainerOnB();
+    expect((await calendarEvents.find(s, theirs!.id))?.name).toBe("Berlin Marathon");
+    // Through the student's calendar, nobody else's event is found, the
+    // trainer's own included.
+    expect(await calendarEvents.find(s, bystanders.id)).toBeNull();
+    expect(await calendarEvents.find(s, own.id)).toBeNull();
+  });
+
+  it("lists every upcoming event of each active student, nearest first", async () => {
+    const b = await ownerB();
+    await calendarEvents.create(b, { ...MARATHON, date: "2040-06-01", name: "Already run" });
+    const tenK = await calendarEvents.create(b, { ...MARATHON, date: "2040-07-04", name: "10k" });
+    const marathon = await calendarEvents.create(b, MARATHON);
+    await eventsRepo.create(E, { ...MARATHON, date: "2040-06-16", name: "E's race" });
+    await eventsRepo.create(C, { ...MARATHON, date: "2040-06-16", name: "C's race" });
+
+    const byStudent = await upcomingEventsOfStudents(A, [B, E, C], TODAY);
+    expect([...byStudent.keys()]).toEqual([B]);
+    expect(byStudent.get(B)).toEqual([
+      { id: tenK!.id, date: "2040-07-04", name: "10k", kind: "race" },
+      { id: marathon!.id, date: "2040-09-30", name: "Berlin Marathon", kind: "race" },
+    ]);
+    expect((await upcomingEventsOfStudents(A, [], TODAY)).size).toBe(0);
+  });
+
   it("loses access when the relationship ends", async () => {
     await calendarEvents.create(await ownerB(), MARATHON);
     const [rel] = await coaching.studentsOf(A);
     expect(await coaching.endRelationship(A, rel.id)).toBe(true);
     expect(await resolveCalendar(A, B)).toBeNull();
     expect((await nextEventsOfStudents(A, [B], TODAY)).size).toBe(0);
+    expect((await upcomingEventsOfStudents(A, [B], TODAY)).size).toBe(0);
   });
 });
 
@@ -231,5 +267,8 @@ describe("nobody else", () => {
     await calendarEvents.create(await ownerB(), MARATHON);
     expect(await eventsRepo.listByDateRange(C, "2040-01-01", "2040-12-31")).toEqual([]);
     expect(await eventsRepo.upcoming(C, TODAY)).toEqual([]);
+    const [theirs] = await eventsRepo.upcoming(B, TODAY);
+    expect(await eventsRepo.find(C, theirs.id)).toBeNull();
+    expect((await eventsRepo.find(B, theirs.id))?.id).toBe(theirs.id);
   });
 });

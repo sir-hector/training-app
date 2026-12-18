@@ -6,6 +6,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { calendarPlans, resolveCalendar, type CalendarScope } from "@/lib/calendar";
 import { isMonday, monthOf, planDateRange } from "@/lib/plan-dates";
+import { getToday } from "@/lib/today/server";
 import { PLAN_MAX_WEEKS, plansRepo } from "@/lib/plans-repo";
 import { parseWorkoutForm, type WorkoutFormError } from "@/lib/workout-form";
 import { WORKOUT_TYPES } from "@/lib/workout-types";
@@ -308,4 +309,147 @@ export async function applyPlan(
   if (result.created > 0) revalidateCalendar(scope);
   const range = planDateRange(parsed.data.startMonday, plan.weeks);
   return { ok: true, ...result, ...range, month: monthOf(parsed.data.startMonday) };
+}
+
+// ---------------------------------------------------------------------------
+// Apply to end on an event
+// ---------------------------------------------------------------------------
+
+const applyToEventSchema = z.object({
+  planId: z.uuid(),
+  eventId: z.uuid({ message: "Pick an event" }),
+  targetUserId: z.string().min(1).max(255).optional(),
+  startThisWeek: z.boolean(),
+});
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** When the plan is longer than the time left before the event. */
+export type PlanTooLong = {
+  ok: false;
+  tooLong: true;
+  /** "This plan needs 12 weeks; Berlin Marathon is in 9 weeks." */
+  message: string;
+  /** Leading plan weeks that would be dropped by starting this Monday instead. */
+  weeksShort: number;
+};
+
+function tooLong(placed: {
+  weeks: number;
+  event: { name: string };
+  placement: { weeksAvailable: number; weeksShort: number };
+}): PlanTooLong {
+  const { weeks, event, placement } = placed;
+  return {
+    ok: false,
+    tooLong: true,
+    message: `This plan needs ${plural(weeks, "week")}; ${event.name} is in ${plural(placement.weeksAvailable, "week")}.`,
+    weeksShort: placement.weeksShort,
+  };
+}
+
+export type ApplyToEventPreview =
+  | {
+      ok: true;
+      /** First and last date workouts can land on: the start, and the event itself. */
+      from: string;
+      to: string;
+      /** Plan weeks that end up on the calendar. */
+      weeks: number;
+      toAdd: number;
+      skipped: number;
+      untouched: number;
+      /** Plan workouts after the event in its week; left out. */
+      afterEvent: number;
+      /** Plan workouts in the dropped first weeks (only when starting this Monday instead). */
+      beforeStart: number;
+    }
+  | PlanTooLong
+  | { ok: false; tooLong?: false; message: string };
+
+/**
+ * Read-only: what applying the plan so it ends on `eventId` would add and
+ * skip. The event must be an upcoming one on the target calendar (the
+ * caller's own, or their student's, read-only); anything else is "not
+ * found". When the plan doesn't fit before the event, the answer is
+ * `tooLong` unless `startThisWeek` accepts dropping its first weeks.
+ */
+export async function previewApplyPlanToEvent(
+  planId: string,
+  eventId: string,
+  targetUserId?: string,
+  startThisWeek = false,
+): Promise<ApplyToEventPreview> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const parsed = applyToEventSchema.safeParse({ planId, eventId, targetUserId, startThisWeek });
+  if (!parsed.success) return { ok: false, message: "Event not found." };
+
+  const scope = await resolveApplyTarget(userId, parsed.data.targetUserId);
+  if (!scope) return { ok: false, message: "Plan not found." };
+
+  const placed = await calendarPlans.previewForEvent(
+    scope,
+    parsed.data.planId,
+    parsed.data.eventId,
+    {
+      today: await getToday(),
+      startThisWeek: parsed.data.startThisWeek,
+    },
+  );
+  if (!placed) return { ok: false, message: "Event or plan not found." };
+  if (placed.status === "too-short") return tooLong(placed);
+
+  const { preview, placement, weeks } = placed;
+  return {
+    ok: true,
+    from: preview.from,
+    to: preview.to,
+    weeks: weeks - placement.weeksShort,
+    toAdd: preview.toAdd,
+    skipped: preview.skipped,
+    untouched: preview.untouched,
+    afterEvent: preview.leftOut.after,
+    beforeStart: preview.leftOut.before,
+  };
+}
+
+/**
+ * Stamp the plan so its last week is the event's week, skipping workouts
+ * already there and leaving out plan days after the event. Refuses
+ * (writing nothing) when the plan doesn't fit, unless `startThisWeek`.
+ */
+export async function applyPlanToEvent(
+  planId: string,
+  eventId: string,
+  targetUserId?: string,
+  startThisWeek = false,
+): Promise<ApplyPlanResult | PlanTooLong> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, message: NOT_SIGNED_IN };
+
+  const parsed = applyToEventSchema.safeParse({ planId, eventId, targetUserId, startThisWeek });
+  if (!parsed.success) return { ok: false, message: "Event not found." };
+
+  const scope = await resolveApplyTarget(userId, parsed.data.targetUserId);
+  if (!scope) return { ok: false, message: "Plan not found." };
+
+  const placed = await calendarPlans.applyForEvent(scope, parsed.data.planId, parsed.data.eventId, {
+    today: await getToday(),
+    startThisWeek: parsed.data.startThisWeek,
+  });
+  if (!placed) return { ok: false, message: "Event or plan not found." };
+  if (placed.status === "too-short") return tooLong(placed);
+
+  const { result, placement, event } = placed;
+  if (result.created > 0) revalidateCalendar(scope);
+  // Open the event's month: the plan's last workouts are in its week.
+  return {
+    ok: true,
+    ...result,
+    from: placement.from,
+    to: placement.to,
+    month: monthOf(event.date),
+  };
 }

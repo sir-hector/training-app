@@ -1,12 +1,12 @@
 import { and, asc, count, desc, eq, getTableColumns, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { planDays, plans, workouts, type Plan, type PlanDay } from "@/db/schema";
-import { matchPlanToCalendar } from "@/lib/plan-apply";
+import { matchPlanToCalendar, splitByWindow, type DateWindow } from "@/lib/plan-apply";
 import { PLAN_MAX_WEEKS, planDateRange, planDayDate } from "@/lib/plan-dates";
 import { withoutExerciseDone, type WorkoutStructure } from "@/lib/workout-structure";
 import type { WorkoutType } from "@/lib/workout-types";
 
-export type { Plan, PlanDay };
+export type { DateWindow, Plan, PlanDay };
 export { PLAN_MAX_WEEKS };
 
 export type PlanSummary = Plan & { dayCount: number };
@@ -31,7 +31,10 @@ export type ApplyTarget = {
 };
 
 export type ApplyPreview = {
-  /** First (Monday) and last (Sunday) date the plan covers. */
+  /**
+   * First and last date the plan covers: its first Monday and last Sunday,
+   * narrowed to the window when one is given.
+   */
   from: string;
   to: string;
   /** Plan workouts that would be created. */
@@ -40,6 +43,8 @@ export type ApplyPreview = {
   skipped: number;
   /** Other existing workouts in the range; left as they are. */
   untouched: number;
+  /** Plan workouts outside the window, so never added: before its start, after its end. */
+  leftOut: { before: number; after: number };
 };
 
 export type PlanDayInput = {
@@ -88,13 +93,15 @@ function ownedPlanIds(userId: string) {
 /**
  * Shared by `previewApply` and `applyToCalendar`: load the plan (scoped to
  * `userId`, so another user's plan yields null), compute its dated workouts,
- * read the user's own workouts in the plan's range, and match them.
+ * leave out those outside `window` (when given), read the target's workouts
+ * in the remaining range, and match them.
  */
 async function prepareApply(
   userId: string,
   planId: string,
   startMonday: string,
   targetUserId: string,
+  window?: DateWindow,
 ) {
   // Validate before touching the database (throws for a non-Monday).
   planDayDate(startMonday, 0, 0);
@@ -104,7 +111,13 @@ async function prepareApply(
     .where(and(eq(plans.userId, userId), eq(plans.id, planId)))
     .limit(1);
   if (!plan) return null;
-  const range = planDateRange(startMonday, plan.weeks);
+  const full = planDateRange(startMonday, plan.weeks);
+  const range = window
+    ? {
+        from: window.from > full.from ? window.from : full.from,
+        to: window.to < full.to ? window.to : full.to,
+      }
+    : full;
   const [days, existing] = await Promise.all([
     db
       .select()
@@ -128,7 +141,13 @@ async function prepareApply(
     notes: d.notes,
     structure: d.structure,
   }));
-  return { plan, range, match: matchPlanToCalendar(planned, existing, range) };
+  const { inside, before, after } = splitByWindow(planned, range);
+  return {
+    plan,
+    range,
+    leftOut: { before, after },
+    match: matchPlanToCalendar(inside, existing, range),
+  };
 }
 
 /**
@@ -302,7 +321,8 @@ export const plansRepo = {
    * how many workouts would be added, how many skipped because a workout of
    * the same type is already on that date (see `plan-apply`), and how many
    * other existing workouts in the plan's range stay as they are. Only the
-   * user's own workouts are considered.
+   * target's workouts are considered. With a `window`, plan workouts dated
+   * outside it are left out (and counted in `leftOut`).
    *
    * Returns null when the plan doesn't exist for this user. Throws a
    * RangeError when `startMonday` isn't a Monday.
@@ -312,15 +332,17 @@ export const plansRepo = {
     planId: string,
     startMonday: string,
     targetUserId: string = userId,
+    window?: DateWindow,
   ): Promise<ApplyPreview | null> {
-    const prepared = await prepareApply(userId, planId, startMonday, targetUserId);
+    const prepared = await prepareApply(userId, planId, startMonday, targetUserId, window);
     if (!prepared) return null;
-    const { match, range } = prepared;
+    const { match, range, leftOut } = prepared;
     return {
       ...range,
       toAdd: match.toInsert.length,
       skipped: match.skipped.length,
       untouched: match.untouched,
+      leftOut,
     };
   },
 
@@ -334,6 +356,8 @@ export const plansRepo = {
    * Exercise `done` flags are stripped, so every stamped workout starts
    * with nothing ticked off.
    *
+   * With a `window`, plan workouts dated outside it are left out.
+   *
    * Returns `{ created, skipped }`, or null when the plan doesn't exist for
    * this user (nothing is written). Throws a RangeError when `startMonday`
    * isn't a Monday.
@@ -343,8 +367,9 @@ export const plansRepo = {
     planId: string,
     startMonday: string,
     target: ApplyTarget = { targetUserId: userId, createdBy: userId },
+    window?: DateWindow,
   ): Promise<ApplyResult | null> {
-    const prepared = await prepareApply(userId, planId, startMonday, target.targetUserId);
+    const prepared = await prepareApply(userId, planId, startMonday, target.targetUserId, window);
     if (!prepared) return null;
     const { match } = prepared;
     // Known race: the existing workouts are read before the INSERT (neon-http

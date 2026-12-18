@@ -17,14 +17,16 @@
  * | Edit/delete workouts the trainer added  | yes     | yes     |
  * | Edit/delete workouts the student added  | no      | yes     |
  * | Apply a plan (adds assigned workouts)   | yes     | yes     |
+ * | ... to end on one of the calendar's events | yes  | yes     |
  * | Mark done / tick exercises / feedback   | no      | yes     |
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { coachingRelationships, plans, users, workouts } from "@/db/schema";
+import { coachingRelationships, events, plans, users, workouts } from "@/db/schema";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { coaching } from "@/lib/coaching";
+import { eventsRepo } from "@/lib/events";
 import { plansRepo } from "@/lib/plans-repo";
 import { EMPTY_FEEDBACK } from "@/lib/workout-feedback";
 import { workoutsRepo } from "@/lib/workouts-repo";
@@ -80,6 +82,7 @@ beforeEach(async () => {
     );
   await db.delete(workouts).where(inArray(workouts.userId, all));
   await db.delete(plans).where(inArray(plans.userId, all));
+  await db.delete(events).where(inArray(events.userId, all));
   await db.insert(coachingRelationships).values([
     { trainerId: A, studentId: B },
     { trainerId: D, studentId: E },
@@ -344,6 +347,7 @@ describe("apply a plan", () => {
       toAdd: 1,
       skipped: 1,
       untouched: 0,
+      leftOut: { before: 0, after: 0 },
     });
     expect(await calendarPlans.apply(s, plan.id, MONDAY)).toEqual({ created: 1, skipped: 1 });
     expect((await week(B)).map((w) => [w.date, w.type, w.createdBy])).toEqual([
@@ -403,6 +407,161 @@ describe("apply a plan", () => {
     await calendarPlans.apply(forged, plan.id, MONDAY);
     expect(await week(B)).toEqual([]);
     expect(await week(A)).toEqual([]);
+  });
+});
+
+describe("apply a plan to end on an event", () => {
+  // Wednesday; its week starts Monday 2041-08-05.
+  const TODAY = "2041-08-07";
+  // A race on Thursday 2041-09-12, in the week of Monday 2041-09-09.
+  const RACE_DAY = "2041-09-12";
+
+  type Day = [weekIndex: number, dayOfWeek: number, type: "run" | "tempo" | "gym" | "long_run"];
+  async function planWith(owner: string, weeks: number, days: Day[]) {
+    const plan = await plansRepo.create(owner, { name: `Race plan of ${owner}`, weeks });
+    for (const [weekIndex, dayOfWeek, type] of days) {
+      await plansRepo.addDay(owner, plan.id, { weekIndex, dayOfWeek, type });
+    }
+    return plan;
+  }
+  /** 3 weeks; the last workout, on the Sunday of race week, falls after the race. */
+  const threeWeeks = (owner: string) =>
+    planWith(owner, 3, [
+      [0, 0, "run"],
+      [1, 2, "tempo"],
+      [2, 0, "run"],
+      [2, 3, "gym"],
+      [2, 6, "long_run"],
+    ]);
+  const race = (owner: string, date = RACE_DAY) =>
+    eventsRepo.create(owner, { date, name: "Race", kind: "race", distanceM: null, notes: null });
+  const raceBlock = async (userId: string) =>
+    (await workoutsRepo.listByDateRange(userId, "2041-07-01", "2041-09-30")).map((w) => [
+      w.date,
+      w.type,
+      w.createdBy,
+    ]);
+
+  it("owner: the plan's last week is the race week, and workouts after race day are left out", async () => {
+    const plan = await threeWeeks(B);
+    const event = await race(B);
+    const s = await studentB();
+
+    expect(
+      await calendarPlans.previewForEvent(s, plan.id, event.id, { today: TODAY }),
+    ).toMatchObject({
+      status: "ready",
+      weeks: 3,
+      placement: { startMonday: "2041-08-26", from: "2041-08-26", to: RACE_DAY, weeksShort: 0 },
+      preview: {
+        from: "2041-08-26",
+        to: RACE_DAY,
+        toAdd: 4,
+        skipped: 0,
+        untouched: 0,
+        leftOut: { before: 0, after: 1 },
+      },
+    });
+    expect(await raceBlock(B)).toEqual([]);
+
+    const applied = await calendarPlans.applyForEvent(s, plan.id, event.id, { today: TODAY });
+    expect(applied).toMatchObject({ status: "applied", result: { created: 4, skipped: 0 } });
+    expect(await raceBlock(B)).toEqual([
+      ["2041-08-26", "run", B],
+      ["2041-09-04", "tempo", B],
+      ["2041-09-09", "run", B],
+      [RACE_DAY, "gym", B],
+    ]);
+  });
+
+  it("trainer: lands on the student's calendar as assigned workouts, skipping ones already there", async () => {
+    const plan = await threeWeeks(A);
+    const event = await race(B);
+    await workoutsRepo.create(B, { createdBy: B, date: "2041-09-09", type: "run" });
+    const s = await trainerOnB();
+
+    expect(
+      await calendarPlans.previewForEvent(s, plan.id, event.id, { today: TODAY }),
+    ).toMatchObject({
+      status: "ready",
+      preview: { toAdd: 3, skipped: 1, leftOut: { before: 0, after: 1 } },
+    });
+    expect(await calendarPlans.applyForEvent(s, plan.id, event.id, { today: TODAY })).toMatchObject(
+      { status: "applied", result: { created: 3, skipped: 1 } },
+    );
+    expect(await raceBlock(B)).toEqual([
+      ["2041-08-26", "run", A],
+      ["2041-09-04", "tempo", A],
+      ["2041-09-09", "run", B],
+      [RACE_DAY, "gym", A],
+    ]);
+    // The student's event is read, never changed, and nothing reached the trainer.
+    expect(await eventsRepo.find(B, event.id)).toEqual(event);
+    expect(await raceBlock(A)).toEqual([]);
+  });
+
+  it("trainer: can't pick another user's event, their own included; nothing is written", async () => {
+    const plan = await threeWeeks(A);
+    const s = await trainerOnB();
+    for (const owner of [C, E, A]) {
+      const event = await race(owner);
+      expect(
+        await calendarPlans.previewForEvent(s, plan.id, event.id, { today: TODAY }),
+      ).toBeNull();
+      expect(await calendarPlans.applyForEvent(s, plan.id, event.id, { today: TODAY })).toBeNull();
+    }
+    for (const user of [A, B, C, E]) expect(await raceBlock(user)).toEqual([]);
+  });
+
+  it("another user's plan, or a past event: null, nothing written", async () => {
+    const theirs = await threeWeeks(D);
+    const event = await race(B);
+    expect(
+      await calendarPlans.applyForEvent(await trainerOnB(), theirs.id, event.id, { today: TODAY }),
+    ).toBeNull();
+    const mine = await threeWeeks(B);
+    const past = await race(B, "2041-08-06");
+    expect(
+      await calendarPlans.applyForEvent(await studentB(), mine.id, past.id, { today: TODAY }),
+    ).toBeNull();
+    expect(await raceBlock(B)).toEqual([]);
+  });
+
+  it("a plan longer than the time left is refused unless the user starts this Monday instead", async () => {
+    // 7 weeks; from this week through race week there are 6.
+    const plan = await planWith(B, 7, [
+      [0, 0, "run"],
+      [1, 0, "run"],
+      [6, 0, "run"],
+    ]);
+    const event = await race(B);
+    const s = await studentB();
+
+    expect(
+      await calendarPlans.previewForEvent(s, plan.id, event.id, { today: TODAY }),
+    ).toMatchObject({
+      status: "too-short",
+      weeks: 7,
+      placement: { startMonday: "2041-07-29", weeksAvailable: 6, weeksShort: 1 },
+    });
+    expect(await calendarPlans.applyForEvent(s, plan.id, event.id, { today: TODAY })).toMatchObject(
+      { status: "too-short" },
+    );
+    expect(await raceBlock(B)).toEqual([]);
+
+    const confirmed = { today: TODAY, startThisWeek: true };
+    expect(await calendarPlans.previewForEvent(s, plan.id, event.id, confirmed)).toMatchObject({
+      status: "ready",
+      preview: { from: "2041-08-05", to: RACE_DAY, toAdd: 2, leftOut: { before: 1, after: 0 } },
+    });
+    expect(await calendarPlans.applyForEvent(s, plan.id, event.id, confirmed)).toMatchObject({
+      status: "applied",
+      result: { created: 2, skipped: 0 },
+    });
+    expect(await raceBlock(B)).toEqual([
+      ["2041-08-05", "run", B],
+      ["2041-09-09", "run", B],
+    ]);
   });
 });
 

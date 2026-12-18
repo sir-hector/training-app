@@ -248,6 +248,7 @@ describe("plansRepo.applyToCalendar", () => {
       toAdd: 2,
       skipped: 1,
       untouched: 1,
+      leftOut: { before: 0, after: 0 },
     });
     expect(await plansRepo.applyToCalendar(userA, plan.id, "2033-06-06")).toEqual({
       created: 2,
@@ -284,6 +285,7 @@ describe("plansRepo.applyToCalendar", () => {
       toAdd: 1,
       skipped: 1,
       untouched: 1,
+      leftOut: { before: 0, after: 0 },
     });
     expect(await workoutsOf(userA, "2033-09-05", "2033-09-18")).toHaveLength(2);
     await expect(plansRepo.previewApply(userA, plan.id, "2033-09-06")).rejects.toThrow(RangeError);
