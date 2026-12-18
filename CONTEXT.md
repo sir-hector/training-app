@@ -56,6 +56,18 @@ _Avoid_: Plan workout, template day
 A workout the user has completed. For strength workouts, done when every exercise is ticked.
 _Avoid_: Completed, finished, checked
 
+**Exercise history**:
+How one strength exercise has gone over time: each session it was ticked done, on a workout dated today or earlier (the workout itself need not be done yet), with its best set and est. 1RM. Exercises are the same when their names match ignoring case and spacing ("Back squat" = "back squat"); there is no alias merging. Computed from workouts, never stored; the owner and their trainer see it on the Stats page.
+_Avoid_: Log, progress, lift history
+
+**Est. 1RM**:
+Estimated one-rep max of a set with a weight: weight × (1 + reps / 30) (Epley), for 1–12 reps, rounded to 0.5 kg; a single is its own weight.
+_Avoid_: 1RM, max (that's a lift actually done once), e1RM (in the UI)
+
+**Personal record**:
+A session of an exercise that beats every earlier one: a higher est. 1RM, a heavier weight, or (for bodyweight sets, which have no weight) more reps. A tie is not a record, and neither is an exercise's first session. Shown as "PR" on the workout and in the exercise history.
+_Avoid_: PB, best, max
+
 **Event**:
 A date a user trains for, on their calendar: a race (with an optional distance in km), a test, or anything else, with a name and optional notes. Not a workout: it is never done, has no feedback and doesn't count in stats. The calendar counts down the days to every upcoming one ("23 days to go", in calendar days in the user's time zone). Only the calendar's owner adds, edits and deletes events; their trainer sees them read-only, with each student's next event on the Students list.
 _Avoid_: Goal, competition, target date, race (that's one kind of event)

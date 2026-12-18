@@ -21,6 +21,11 @@ export type CalendarContextValue = {
   /** Comment count and the viewer's unread flag, by workout id; absent means no comments. */
   comments: Record<string, CommentSummary>;
   /**
+   * Workouts that set a personal record, by id, with the exercises that did
+   * (the "PR" badge). Absent means no record.
+   */
+  records: Record<string, string[]>;
+  /**
    * The owner's Strava suggestions and day chips. Only the owner's own
    * calendar page ever fills this (Strava data is theirs alone); everywhere
    * else it stays empty.
@@ -34,6 +39,7 @@ const OWN_CALENDAR: CalendarContextValue = {
   basePath: "/app",
   creators: {},
   comments: {},
+  records: {},
   strava: { byWorkout: {}, unmatched: {} },
 };
 
