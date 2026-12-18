@@ -56,6 +56,10 @@ _Avoid_: Plan workout, template day
 A workout the user has completed. For strength workouts, done when every exercise is ticked.
 _Avoid_: Completed, finished, checked
 
+**Event**:
+A date a user trains for, on their calendar: a race (with an optional distance in km), a test, or anything else, with a name and optional notes. Not a workout: it is never done, has no feedback and doesn't count in stats. The calendar counts down the days to every upcoming one ("23 days to go", in calendar days in the user's time zone). Only the calendar's owner adds, edits and deletes events; their trainer sees them read-only, with each student's next event on the Students list.
+_Avoid_: Goal, competition, target date, race (that's one kind of event)
+
 ### Feedback
 
 **Workout feedback**:

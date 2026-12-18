@@ -3,10 +3,12 @@ import { MonthNav } from "@/components/calendar/month-nav";
 import { calendarComments, calendarWorkouts, creatorsOf, type CalendarScope } from "@/lib/calendar";
 import { getMonthGrid } from "@/lib/calendar-grid";
 import { checkinsRepo } from "@/lib/checkins-repo";
+import { calendarEvents } from "@/lib/events";
 import { snapToMonday } from "@/lib/plan-dates";
 import type { StravaCalendar } from "@/lib/strava/suggestions";
 import { CalendarProvider } from "./calendar-context";
 import { CopyWeekDialog, type CopyableWeek } from "./copy-week-dialog";
+import { EventsCountdown } from "./events-countdown";
 
 const MONTH_PARAM = /^(\d{4})-(\d{2})$/;
 
@@ -63,7 +65,7 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
   const days = grid.weeks.flat();
   const from = days[0].iso;
   const to = days[days.length - 1].iso;
-  const [workouts, checkins, comments] = await Promise.all([
+  const [workouts, checkins, comments, events, upcoming] = await Promise.all([
     calendarWorkouts.list(scope, from, to),
     // A trainer sees that the student checked in, never their weight.
     trainer
@@ -71,6 +73,9 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
       : checkinsRepo.listByDateRange(scope.ownerId, from, to),
     // Comment counts and the viewer's unread flags: one grouped query.
     calendarComments.summaries(scope, from, to),
+    // Events: the month's, and every upcoming one for the countdown.
+    calendarEvents.list(scope, from, to),
+    calendarEvents.upcoming(scope, todayIso),
   ]);
   const creators = await creatorsOf(workouts);
 
@@ -99,13 +104,20 @@ export async function CalendarView({ scope, monthParam, todayIso, basePath, stra
         ...(scope.access === "owner" && strava && { strava }),
       }}
     >
+      <EventsCountdown events={upcoming} todayIso={todayIso} basePath={basePath} />
       <MonthNav
         year={year}
         month={month}
         basePath={basePath}
         actions={<CopyWeekDialog weeks={copyableWeeks} defaultMonday={defaultMonday} />}
       />
-      <MonthGrid grid={grid} todayIso={todayIso} workouts={workouts} checkins={checkins} />
+      <MonthGrid
+        grid={grid}
+        todayIso={todayIso}
+        workouts={workouts}
+        checkins={checkins}
+        events={events}
+      />
     </CalendarProvider>
   );
 }

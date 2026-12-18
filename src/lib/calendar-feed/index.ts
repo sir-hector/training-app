@@ -12,7 +12,8 @@ import { db } from "@/db";
 import { calendarFeeds } from "@/db/schema";
 import { creatorsOf } from "@/lib/calendar";
 import { generateToken, hashToken, isTokenFormat } from "@/lib/coaching/token";
-import { workoutCalendar, type FeedWorkout } from "@/lib/ical";
+import { eventsRepo, type CalendarEvent } from "@/lib/events";
+import { workoutCalendar, type FeedCalendarEvent, type FeedWorkout } from "@/lib/ical";
 import { addDays } from "@/lib/plan-dates";
 import { DEFAULT_TIME_ZONE, todayIn } from "@/lib/today";
 import { workoutsRepo, type Workout } from "@/lib/workouts-repo";
@@ -96,10 +97,24 @@ function toFeedWorkout(w: Workout): FeedWorkout {
   };
 }
 
+/** Only the fields a feed entry may show. */
+function toFeedEvent(e: CalendarEvent): FeedCalendarEvent {
+  return {
+    id: e.id,
+    date: e.date,
+    name: e.name,
+    kind: e.kind,
+    distanceM: e.distanceM,
+    notes: e.notes,
+    updatedAt: e.updatedAt,
+  };
+}
+
 /**
  * The iCal document for `token`, or null for an unknown token. Holds the
- * token owner's own workouts only, from 90 days ago to 365 days ahead,
- * assigned ones included; the owner's students' calendars never appear.
+ * token owner's own workouts and events only, from 90 days ago to 365 days
+ * ahead, assigned workouts included; the owner's students' calendars never
+ * appear.
  */
 export async function feedForToken(
   token: unknown,
@@ -108,11 +123,16 @@ export async function feedForToken(
   const userId = await calendarFeedsRepo.findUserByToken(token);
   if (!userId) return null;
   const today = todayIn(DEFAULT_TIME_ZONE, now);
-  const rows = await workoutsRepo.listByDateRange(
-    userId,
-    addDays(today, -FEED_DAYS_BACK),
-    addDays(today, FEED_DAYS_AHEAD),
-  );
+  const from = addDays(today, -FEED_DAYS_BACK);
+  const to = addDays(today, FEED_DAYS_AHEAD);
+  const [rows, events] = await Promise.all([
+    workoutsRepo.listByDateRange(userId, from, to),
+    eventsRepo.listByDateRange(userId, from, to),
+  ]);
   const creators = await creatorsOf(rows);
-  return workoutCalendar(rows.map(toFeedWorkout), { host, creators });
+  return workoutCalendar(rows.map(toFeedWorkout), {
+    host,
+    creators,
+    events: events.map(toFeedEvent),
+  });
 }

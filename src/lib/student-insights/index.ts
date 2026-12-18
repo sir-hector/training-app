@@ -2,6 +2,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, max } from "drizzle-orm";
 import { db } from "@/db";
 import { coachingRelationships, dailyCheckins, workouts } from "@/db/schema";
 import { coaching, type CoachingRelationshipView } from "@/lib/coaching";
+import { nextEventsOfStudents, type NextEvent } from "@/lib/events";
 import {
   PAIN_WINDOW_DAYS,
   READINESS_BASELINE_DAYS,
@@ -21,6 +22,8 @@ export type StudentInsight = {
   /** Date ("YYYY-MM-DD") of the most recent done workout, or null. */
   lastDone: string | null;
   flags: StudentFlag[];
+  /** The student's next event (today or later), or null. */
+  nextEvent: NextEvent | null;
 };
 
 /**
@@ -54,55 +57,59 @@ export async function studentInsights(trainerId: string, today: string): Promise
       isNull(coachingRelationships.endedAt),
     );
 
-  const [recentWorkouts, lastDoneRows, recentCheckins, lastCheckinRows] = await Promise.all([
-    db
-      .select({
-        userId: workouts.userId,
-        date: workouts.date,
-        done: workouts.done,
-        pain: workouts.pain,
-        painLocation: workouts.painLocation,
-      })
-      .from(workouts)
-      .innerJoin(coachingRelationships, activeStudent(workouts.userId))
-      .where(
-        and(
-          inArray(workouts.userId, ids),
-          gte(workouts.date, workoutsFrom),
-          lte(workouts.date, week.to),
+  const [recentWorkouts, lastDoneRows, recentCheckins, lastCheckinRows, nextEvents] =
+    await Promise.all([
+      db
+        .select({
+          userId: workouts.userId,
+          date: workouts.date,
+          done: workouts.done,
+          pain: workouts.pain,
+          painLocation: workouts.painLocation,
+        })
+        .from(workouts)
+        .innerJoin(coachingRelationships, activeStudent(workouts.userId))
+        .where(
+          and(
+            inArray(workouts.userId, ids),
+            gte(workouts.date, workoutsFrom),
+            lte(workouts.date, week.to),
+          ),
         ),
-      ),
-    db
-      .select({ userId: workouts.userId, date: max(workouts.date) })
-      .from(workouts)
-      .innerJoin(coachingRelationships, activeStudent(workouts.userId))
-      .where(and(inArray(workouts.userId, ids), eq(workouts.done, true), lte(workouts.date, today)))
-      .groupBy(workouts.userId),
-    db
-      .select({
-        userId: dailyCheckins.userId,
-        date: dailyCheckins.date,
-        sleep: dailyCheckins.sleep,
-        energy: dailyCheckins.energy,
-        soreness: dailyCheckins.soreness,
-      })
-      .from(dailyCheckins)
-      .innerJoin(coachingRelationships, activeStudent(dailyCheckins.userId))
-      .where(
-        and(
-          inArray(dailyCheckins.userId, ids),
-          gte(dailyCheckins.date, checkinsFrom),
-          lte(dailyCheckins.date, today),
-        ),
-      )
-      .orderBy(asc(dailyCheckins.date)),
-    db
-      .select({ userId: dailyCheckins.userId, date: max(dailyCheckins.date) })
-      .from(dailyCheckins)
-      .innerJoin(coachingRelationships, activeStudent(dailyCheckins.userId))
-      .where(and(inArray(dailyCheckins.userId, ids), lte(dailyCheckins.date, today)))
-      .groupBy(dailyCheckins.userId),
-  ]);
+      db
+        .select({ userId: workouts.userId, date: max(workouts.date) })
+        .from(workouts)
+        .innerJoin(coachingRelationships, activeStudent(workouts.userId))
+        .where(
+          and(inArray(workouts.userId, ids), eq(workouts.done, true), lte(workouts.date, today)),
+        )
+        .groupBy(workouts.userId),
+      db
+        .select({
+          userId: dailyCheckins.userId,
+          date: dailyCheckins.date,
+          sleep: dailyCheckins.sleep,
+          energy: dailyCheckins.energy,
+          soreness: dailyCheckins.soreness,
+        })
+        .from(dailyCheckins)
+        .innerJoin(coachingRelationships, activeStudent(dailyCheckins.userId))
+        .where(
+          and(
+            inArray(dailyCheckins.userId, ids),
+            gte(dailyCheckins.date, checkinsFrom),
+            lte(dailyCheckins.date, today),
+          ),
+        )
+        .orderBy(asc(dailyCheckins.date)),
+      db
+        .select({ userId: dailyCheckins.userId, date: max(dailyCheckins.date) })
+        .from(dailyCheckins)
+        .innerJoin(coachingRelationships, activeStudent(dailyCheckins.userId))
+        .where(and(inArray(dailyCheckins.userId, ids), lte(dailyCheckins.date, today)))
+        .groupBy(dailyCheckins.userId),
+      nextEventsOfStudents(trainerId, ids, today),
+    ]);
 
   const workoutsBy = groupBy(recentWorkouts);
   const checkinsBy = groupBy(recentCheckins);
@@ -125,6 +132,7 @@ export async function studentInsights(trainerId: string, today: string): Promise
       thisWeek: { done: inWeek.filter((w) => w.done).length, planned: inWeek.length },
       lastDone: lastDoneBy.get(id) ?? null,
       flags: studentFlags({ workouts: ws, checkins }, today),
+      nextEvent: nextEvents.get(id) ?? null,
     };
   });
 }

@@ -4,10 +4,17 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
 import type { DailyCheckin, Workout } from "@/db/schema";
-import { calendarComments, calendarWorkouts, type WorkoutComment } from "@/lib/calendar";
+import {
+  calendarComments,
+  calendarWorkouts,
+  type CalendarScope,
+  type WorkoutComment,
+} from "@/lib/calendar";
 import { parseCheckinForm, type CheckinFormError } from "@/lib/checkin-form";
 import { checkinsRepo } from "@/lib/checkins-repo";
 import { parseCommentBody } from "@/lib/comments/body";
+import { calendarEvents } from "@/lib/events";
+import { parseEventForm, type EventFormError } from "@/lib/events/form";
 import { getToday } from "@/lib/today/server";
 import { copyWeekTargets, repeatWeeks } from "@/lib/workout-copies";
 import { parseFeedbackForm, type FeedbackFieldErrors } from "@/lib/workout-feedback";
@@ -517,5 +524,90 @@ export async function deleteWorkoutComment(
     return { ok: false, message: "Comment not found." };
   }
   revalidateCalendar(scope);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+export type SaveEventState =
+  { status: "idle" } | EventFormError | { status: "success"; eventId: string };
+
+/**
+ * Owner-only, like marking a workout done: these take no calendar owner and
+ * act on the signed-in user's own calendar, so a trainer can't add, edit or
+ * delete a student's events (`calendarEvents` refuses a trainer scope too).
+ */
+function ownCalendar(userId: string): CalendarScope {
+  return { viewerId: userId, ownerId: userId, access: "owner" };
+}
+
+/** Refresh the owner's calendar, their trainer's view of it, and the Students list. */
+function revalidateEvents(userId: string): void {
+  revalidatePath("/app");
+  revalidatePath("/app/students");
+  revalidatePath(`/app/students/${userId}`);
+}
+
+function eventFormInput(formData: FormData) {
+  return {
+    date: formData.get("date"),
+    name: formData.get("name"),
+    kind: formData.get("kind"),
+    distanceKm: formData.get("distanceKm"),
+    notes: formData.get("notes"),
+  };
+}
+
+/** Add an event to the signed-in user's own calendar. */
+export async function createEvent(
+  _prev: SaveEventState,
+  formData: FormData,
+): Promise<SaveEventState> {
+  const session = await auth();
+  if (!session?.user?.id) return { status: "error", message: "You must be signed in." };
+
+  const parsed = parseEventForm(eventFormInput(formData));
+  if (!parsed.ok) return parsed.error;
+
+  const event = await calendarEvents.create(ownCalendar(session.user.id), parsed.data);
+  if (!event) return { status: "error", message: "Calendar not found." };
+  revalidateEvents(session.user.id);
+  return { status: "success", eventId: event.id };
+}
+
+/** Save an event of the signed-in user's own; anyone else's is "not found". */
+export async function updateEvent(
+  _prev: SaveEventState,
+  formData: FormData,
+): Promise<SaveEventState> {
+  const session = await auth();
+  if (!session?.user?.id) return { status: "error", message: "You must be signed in." };
+
+  const id = z.uuid().safeParse(formData.get("eventId"));
+  if (!id.success) return { status: "error", message: "Invalid request." };
+  const parsed = parseEventForm(eventFormInput(formData));
+  if (!parsed.ok) return parsed.error;
+
+  const event = await calendarEvents.update(ownCalendar(session.user.id), id.data, parsed.data);
+  if (!event) return { status: "error", message: "Event not found." };
+  revalidateEvents(session.user.id);
+  return { status: "success", eventId: event.id };
+}
+
+export type DeleteEventResult = { ok: true } | { ok: false; message: string };
+
+/** Delete an event of the signed-in user's own; anyone else's is "not found". */
+export async function deleteEvent(eventId: string): Promise<DeleteEventResult> {
+  const session = await auth();
+  if (!session?.user?.id) return { ok: false, message: "You must be signed in." };
+  const id = z.uuid().safeParse(eventId);
+  if (!id.success) return { ok: false, message: "Invalid request." };
+
+  if (!(await calendarEvents.delete(ownCalendar(session.user.id), id.data))) {
+    return { ok: false, message: "Event not found." };
+  }
+  revalidateEvents(session.user.id);
   return { ok: true };
 }

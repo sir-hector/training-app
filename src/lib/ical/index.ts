@@ -7,8 +7,10 @@
  * workout structure, and nothing else. Workout feedback (effort, actual
  * duration and distance, pain, feedback note) and daily check-ins never reach a feed,
  * which is why `FeedWorkout` picks its fields instead of taking a whole row.
+ * Events (races, tests) the owner trains for come in as `FeedCalendarEvent`.
  */
 import { addDays } from "@/lib/plan-dates";
+import { EVENT_KIND_LABEL, formatEventDistance, type EventKind } from "@/lib/events/kinds";
 import { summarize, summarizeSets, type WorkoutStructure } from "@/lib/workout-structure";
 import { WORKOUT_TYPE_META, type WorkoutType } from "@/lib/workout-types";
 
@@ -27,6 +29,18 @@ export type FeedWorkout = {
   notes: string | null;
   structure: WorkoutStructure | null;
   done: boolean;
+  updatedAt: Date;
+};
+
+/** The only fields of an event (CONTEXT.md, "Event") a feed may read. */
+export type FeedCalendarEvent = {
+  id: string;
+  /** "YYYY-MM-DD" */
+  date: string;
+  name: string;
+  kind: EventKind;
+  distanceM: number | null;
+  notes: string | null;
   updatedAt: Date;
 };
 
@@ -147,6 +161,23 @@ export function workoutDescription(workout: FeedWorkout): string | null {
   return blocks.length > 0 ? blocks.join("\n\n") : null;
 }
 
+/** "🏁 Berlin Marathon". */
+export function eventSummary(event: FeedCalendarEvent): string {
+  return `🏁 ${event.name}`;
+}
+
+/** "Race · 42.195 km", then the notes. */
+export function eventDescription(event: FeedCalendarEvent): string {
+  const head = [
+    EVENT_KIND_LABEL[event.kind],
+    event.distanceM !== null ? formatEventDistance(event.distanceM) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const notes = event.notes?.trim();
+  return notes ? `${head}\n\n${notes}` : head;
+}
+
 export type WorkoutCalendarOptions = {
   /** The app's host, for globally unique UIDs: `<workout id>@<host>`. */
   host: string;
@@ -154,19 +185,32 @@ export type WorkoutCalendarOptions = {
   creators: Readonly<Record<string, string>>;
   /** Calendar name shown by the subscribing app. */
   name?: string;
+  /** The owner's events, as all-day entries named "🏁 {name}". */
+  events?: readonly FeedCalendarEvent[];
 };
 
-/** One all-day event per workout. Reads only the fields of `FeedWorkout`. */
+/**
+ * One all-day entry per workout and per event. Reads only the fields of
+ * `FeedWorkout` and `FeedCalendarEvent`. Event UIDs are `event-<id>@<host>`,
+ * so they can never collide with a workout's.
+ */
 export function workoutCalendar(
   workouts: readonly FeedWorkout[],
-  { host, creators, name = "Training" }: WorkoutCalendarOptions,
+  { host, creators, name = "Training", events = [] }: WorkoutCalendarOptions,
 ): string {
-  const events = workouts.map((w): FeedEvent => ({
+  const eventEntries = events.map((e): FeedEvent => ({
+    uid: `event-${e.id}@${host}`,
+    date: e.date,
+    stamp: e.updatedAt,
+    summary: eventSummary(e),
+    description: eventDescription(e),
+  }));
+  const workoutEntries = workouts.map((w): FeedEvent => ({
     uid: `${w.id}@${host}`,
     date: w.date,
     stamp: w.updatedAt,
     summary: workoutSummary(w, w.createdBy ? (creators[w.createdBy] ?? null) : null),
     description: workoutDescription(w),
   }));
-  return writeCalendar(name, events);
+  return writeCalendar(name, [...eventEntries, ...workoutEntries]);
 }

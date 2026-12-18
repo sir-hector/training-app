@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Workout } from "@/db/schema";
 import {
+  eventDescription,
+  eventSummary,
   escapeText,
   foldLine,
   icsDateTime,
@@ -8,6 +10,7 @@ import {
   workoutDescription,
   workoutSummary,
   writeCalendar,
+  type FeedCalendarEvent,
   type FeedWorkout,
 } from "./index";
 
@@ -213,5 +216,44 @@ describe("workout events", () => {
     expect(ics).not.toContain("54321");
     expect(ics).not.toMatch(/effort|pain/i);
     expect(ics).not.toContain("9/10");
+  });
+});
+
+describe("events (races, tests)", () => {
+  function event(overrides: Partial<FeedCalendarEvent> = {}): FeedCalendarEvent {
+    return {
+      id: "e1",
+      date: "2027-09-26",
+      name: "Berlin Marathon",
+      kind: "race",
+      distanceM: 42195,
+      notes: null,
+      updatedAt: new Date("2026-12-14T08:30:05Z"),
+      ...overrides,
+    };
+  }
+
+  it("names an event with a flag and describes kind, distance and notes", () => {
+    expect(eventSummary(event())).toBe("🏁 Berlin Marathon");
+    expect(eventDescription(event())).toBe("Race · 42.195 km");
+    expect(
+      eventDescription(event({ kind: "test", distanceM: null, notes: " Bring HR strap " })),
+    ).toBe("Test\n\nBring HR strap");
+  });
+
+  it("writes events as all-day entries beside the workouts, with their own UIDs", () => {
+    const ics = unfold(
+      workoutCalendar([workout()], {
+        host: "training.example",
+        creators: {},
+        events: [event({ notes: "Goal; sub 3:30" })],
+      }),
+    );
+    expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(ics).toContain("UID:event-e1@training.example\r\n");
+    expect(ics).toContain("DTSTART;VALUE=DATE:20270926\r\n");
+    expect(ics).toContain("DTEND;VALUE=DATE:20270927\r\n");
+    expect(ics).toContain("SUMMARY:🏁 Berlin Marathon\r\n");
+    expect(ics).toContain("DESCRIPTION:Race · 42.195 km\\n\\nGoal\\; sub 3:30\r\n");
   });
 });

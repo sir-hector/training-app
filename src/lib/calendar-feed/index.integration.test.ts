@@ -8,6 +8,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { calendarFeeds, coachingRelationships, users } from "@/db/schema";
 import { generateToken, hashToken } from "@/lib/coaching/token";
+import { eventsRepo } from "@/lib/events";
 import { workoutsRepo } from "@/lib/workouts-repo";
 import { calendarFeedsRepo, feedForToken } from "./index";
 
@@ -190,6 +191,40 @@ describe("feedForToken", () => {
     expect(ics).not.toContain("SECRET");
     expect(content).not.toContain("123");
     expect(content).not.toContain("54321");
+  });
+
+  it("CRITICAL: holds the token owner's events only, never their students' or anyone else's", async () => {
+    const race = { kind: "race" as const, distanceM: 42195, notes: null };
+    const aEvent = await eventsRepo.create(userA, {
+      ...race,
+      date: "2026-09-27",
+      name: "A's race",
+    });
+    const bEvent = await eventsRepo.create(userB, {
+      ...race,
+      date: "2026-09-28",
+      name: "B's race",
+    });
+    const cEvent = await eventsRepo.create(userC, {
+      kind: "test",
+      distanceM: null,
+      notes: null,
+      date: "2026-07-01",
+      name: "C's test",
+    });
+
+    const trainerFeed = await feedForToken(await calendarFeedsRepo.create(userA), { host, now });
+    expect(uids(trainerFeed!)).toContain(`event-${aEvent.id}`);
+    expect(trainerFeed).toContain("SUMMARY:🏁 A's race\r\n");
+    expect(trainerFeed).toContain("DESCRIPTION:Race · 42.195 km\r\n");
+    expect(trainerFeed).not.toContain(bEvent.id);
+    expect(trainerFeed).not.toContain("B's race");
+    expect(trainerFeed).not.toContain(cEvent.id);
+
+    const studentFeed = await feedForToken(await calendarFeedsRepo.create(userB), { host, now });
+    expect(uids(studentFeed!)).toContain(`event-${bEvent.id}`);
+    expect(studentFeed).not.toContain(aEvent.id);
+    expect(studentFeed).not.toContain(cEvent.id);
   });
 
   it("returns null for an unknown token", async () => {

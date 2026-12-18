@@ -410,6 +410,7 @@ describe("owner-only: a trainer can read none of it", () => {
       "src/lib/coaching",
       "src/lib/checkins-repo",
       "src/lib/workouts-repo",
+      "src/lib/events",
     ];
     const files: string[] = [];
     for (const dir of trainerPaths) {

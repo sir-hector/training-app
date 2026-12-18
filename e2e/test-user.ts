@@ -65,7 +65,7 @@ export function sessionStorageState(token: string, baseURL: string) {
 }
 
 export async function deleteTestUser(): Promise<void> {
-  // Sessions, workouts, plans, check-ins, invites, requests and coaching relationships cascade.
+  // Sessions, workouts, events, plans, check-ins, invites, requests and coaching relationships cascade.
   await sql()`delete from users where id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
 }
 
@@ -136,4 +136,25 @@ export async function clearTestStrava(): Promise<void> {
   const db = sql();
   await db`delete from strava_activities where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
   await db`delete from strava_connections where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}
+
+/** Start each events test with no events for either e2e user. */
+export async function clearTestEvents(): Promise<void> {
+  await sql()`delete from events where user_id in (${E2E_USER_ID}, ${E2E_USER2_ID})`;
+}
+
+/** Put an event straight on a calendar (the e2e user's by default); returns its id. */
+export async function seedTestEvent(input: {
+  date: string;
+  name: string;
+  kind?: "race" | "test" | "other";
+  distanceM?: number;
+  notes?: string;
+  userId?: string;
+}): Promise<string> {
+  const [row] = await sql()`insert into events (user_id, date, name, kind, distance_m, notes)
+    values (${input.userId ?? E2E_USER_ID}, ${input.date}, ${input.name},
+      ${input.kind ?? "race"}::event_kind, ${input.distanceM ?? null}, ${input.notes ?? null})
+    returning id`;
+  return row.id as string;
 }

@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
-import { Activity, CalendarX, TrendingDown, type LucideIcon } from "lucide-react";
+import { Activity, CalendarX, Flag, TrendingDown, type LucideIcon } from "lucide-react";
 import { displayName } from "@/lib/display-name";
+import { countdownText } from "@/lib/events/countdown";
+import { formatEventDistance } from "@/lib/events/kinds";
 import { formatDate } from "@/lib/format-date";
 import type { FlagKind, StudentFlag } from "@/lib/student-flags";
 import type { StudentInsight } from "@/lib/student-insights";
@@ -17,16 +19,19 @@ const FLAG_ICON: Record<FlagKind, LucideIcon> = {
 type Props = {
   insight: StudentInsight;
   timeZone: string;
+  /** "YYYY-MM-DD" in the trainer's time zone, for the next event's countdown. */
+  today: string;
   /** Right-hand side, e.g. an End coaching button. */
   children?: ReactNode;
 };
 
 /**
  * One student on the Students list: name (a link to their calendar), since
- * when, this week's done/planned, the last done workout, and the flags.
+ * when, this week's done/planned, the last done workout, their next event
+ * with its countdown, and the flags.
  */
-export function StudentRow({ insight, timeZone, children }: Props) {
-  const { relationship, thisWeek, lastDone, flags } = insight;
+export function StudentRow({ insight, timeZone, today, children }: Props) {
+  const { relationship, thisWeek, lastDone, flags, nextEvent } = insight;
   const person = relationship.student;
   const name = displayName(person);
   const showEmail = person.email && person.email !== name;
@@ -63,6 +68,24 @@ export function StudentRow({ insight, timeZone, children }: Props) {
           <dt>Last workout</dt>
           <dd className="text-foreground" data-slot="last-done">
             {lastDone ? format(parseISO(lastDone), "d MMM") : "none yet"}
+          </dd>
+        </div>
+        <div className="flex min-w-0 gap-1.5">
+          <dt>Next event</dt>
+          <dd className="text-foreground min-w-0" data-slot="next-event">
+            {nextEvent ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Flag className="text-brand size-3.5 shrink-0" aria-hidden />
+                <span className="min-w-0 truncate">
+                  {nextEvent.name}
+                  {nextEvent.distanceM !== null && ` (${formatEventDistance(nextEvent.distanceM)})`}
+                  {" · "}
+                  <span className="tabular-nums">{countdownText(nextEvent.date, today)}</span>
+                </span>
+              </span>
+            ) : (
+              "none planned"
+            )}
           </dd>
         </div>
       </dl>
