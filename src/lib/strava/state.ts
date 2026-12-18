@@ -46,8 +46,10 @@ export function verifyState(
   if (parts.length !== 2) return false;
   const [encoded, signature] = parts;
 
-  const expected = sign(encoded, secret);
-  const given = Buffer.from(signature, "base64url");
+  // Compare the text, not the decoded bytes: base64url's last character
+  // carries unused bits, so several spellings decode to the same bytes.
+  const expected = Buffer.from(sign(encoded, secret).toString("base64url"));
+  const given = Buffer.from(signature);
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return false;
 
   let payload: Partial<Payload>;

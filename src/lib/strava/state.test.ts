@@ -34,8 +34,13 @@ describe("OAuth state", () => {
       JSON.stringify({ u: "user-2", e: now.getTime() + STATE_TTL_MS, n: "x" }),
     ).toString("base64url");
     expect(verifyState(`${forged}.${signature}`, "user-2", now, secret)).toBe(false);
-    const flipped = `${signature.slice(0, -1)}${signature.endsWith("A") ? "B" : "A"}`;
-    expect(verifyState(`${payload}.${flipped}`, "user-1", now, secret)).toBe(false);
+    // Every other last character, including ones that differ only in
+    // base64url's unused bits and so decode to the same bytes.
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    for (const c of alphabet.replace(signature.slice(-1), "")) {
+      const flipped = `${signature.slice(0, -1)}${c}`;
+      expect(verifyState(`${payload}.${flipped}`, "user-1", now, secret)).toBe(false);
+    }
   });
 
   it("rejects a state signed with another secret", () => {
