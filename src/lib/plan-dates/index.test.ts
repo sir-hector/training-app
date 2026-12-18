@@ -9,6 +9,7 @@ import {
   nextMondayOnOrAfter,
   planDateRange,
   planDayDate,
+  placeBeforeEvent,
   snapToMonday,
 } from "./index";
 
@@ -109,5 +110,97 @@ describe("monthOf", () => {
   it("returns YYYY-MM", () => {
     expect(monthOf("2032-02-02")).toBe("2032-02");
     expect(() => monthOf("x")).toThrow(RangeError);
+  });
+});
+
+describe("placeBeforeEvent", () => {
+  // 2032-05-03 is a Monday; "today" is the Wednesday of that week.
+  const TODAY = "2032-05-05";
+
+  it("ends the plan in the event's week when the event is on a Sunday", () => {
+    // Sunday 2032-06-06: its week starts Monday 2032-05-31; 4 weeks back to 2032-05-10.
+    expect(placeBeforeEvent("2032-06-06", 4, TODAY)).toEqual({
+      startMonday: "2032-05-10",
+      from: "2032-05-10",
+      to: "2032-06-06",
+      weeksAvailable: 5,
+      weeksShort: 0,
+    });
+    // The plan's last day is the event itself: nothing falls after it.
+    expect(planDateRange("2032-05-10", 4).to).toBe("2032-06-06");
+  });
+
+  it("ends the plan in the event's week when the event is on a Monday, so the rest of that week falls after it", () => {
+    const placed = placeBeforeEvent("2032-05-31", 4, TODAY);
+    expect(placed).toMatchObject({ startMonday: "2032-05-10", to: "2032-05-31", weeksShort: 0 });
+    // The last week's Tuesday–Sunday are after the event.
+    expect(planDayDate(placed.startMonday, 3, 0)).toBe("2032-05-31");
+    expect(planDayDate(placed.startMonday, 3, 1) > placed.to).toBe(true);
+  });
+
+  it("starts this week when the plan exactly fits, counting this week", () => {
+    // Event Sunday 2032-05-23: weeks of 05-03, 05-10, 05-17 → 3 weeks available.
+    expect(placeBeforeEvent("2032-05-23", 3, TODAY)).toEqual({
+      startMonday: "2032-05-03",
+      from: "2032-05-03",
+      to: "2032-05-23",
+      weeksAvailable: 3,
+      weeksShort: 0,
+    });
+  });
+
+  it("reports the weeks it is short when the plan is longer than the time left, and would start this Monday", () => {
+    // 12-week plan, event in the 9th week counting this one.
+    const placed = placeBeforeEvent("2032-07-01", 12, TODAY);
+    expect(placed).toEqual({
+      startMonday: "2032-04-12",
+      from: "2032-05-03",
+      to: "2032-07-01",
+      weeksAvailable: 9,
+      weeksShort: 3,
+    });
+  });
+
+  it("handles an event later today and refuses one in the past", () => {
+    expect(placeBeforeEvent(TODAY, 1, TODAY)).toMatchObject({
+      startMonday: "2032-05-03",
+      weeksAvailable: 1,
+      weeksShort: 0,
+    });
+    expect(placeBeforeEvent(TODAY, 2, TODAY).weeksShort).toBe(1);
+    expect(() => placeBeforeEvent("2032-05-04", 1, TODAY)).toThrow(RangeError);
+    expect(() => placeBeforeEvent("2032-06-06", 0, TODAY)).toThrow(RangeError);
+  });
+
+  it("is unaffected by DST changes (dates only, in UTC)", () => {
+    // Europe springs forward on Sunday 2033-03-27 and falls back on 2033-10-30.
+    expect(placeBeforeEvent("2033-04-03", 3, "2033-03-01")).toMatchObject({
+      startMonday: "2033-03-14",
+      // Weeks of 02-28, 03-07, 03-14, 03-21 and 03-28.
+      weeksAvailable: 5,
+    });
+    expect(placeBeforeEvent("2033-11-06", 2, "2033-10-26")).toMatchObject({
+      startMonday: "2033-10-24",
+      from: "2033-10-24",
+      weeksAvailable: 2,
+      weeksShort: 0,
+    });
+  });
+
+  it("crosses the year end", () => {
+    // Friday 2033-01-07; its week starts Monday 2033-01-03.
+    expect(placeBeforeEvent("2033-01-07", 4, "2032-12-01")).toEqual({
+      startMonday: "2032-12-13",
+      from: "2032-12-13",
+      to: "2033-01-07",
+      weeksAvailable: 6,
+      weeksShort: 0,
+    });
+    // Seen on 2032-12-29 (week of Monday 12-27), the same plan is 2 weeks short.
+    expect(placeBeforeEvent("2033-01-07", 4, "2032-12-29")).toMatchObject({
+      from: "2032-12-27",
+      weeksAvailable: 2,
+      weeksShort: 2,
+    });
   });
 });

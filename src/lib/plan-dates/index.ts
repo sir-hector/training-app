@@ -100,3 +100,54 @@ export function monthOf(iso: string): string {
   toUtc(iso);
   return iso.slice(0, 7);
 }
+
+/** Where a plan lands when it is applied to end on an event (see `placeBeforeEvent`). */
+export type EventPlacement = {
+  /**
+   * The Monday the plan's first week falls on: the Monday of the event's
+   * week minus (weeks − 1) weeks, so the plan's last week is the event's.
+   * In the past when the plan is longer than the time left.
+   */
+  startMonday: string;
+  /**
+   * The first date a plan day may land on: `startMonday`, or this week's
+   * Monday when the plan is longer than the time left (its first
+   * `weeksShort` weeks are then dropped).
+   */
+  from: string;
+  /** The last date a plan day may land on: the event itself. Later days are left out. */
+  to: string;
+  /** Weeks from this week through the event's week, both counted. */
+  weeksAvailable: number;
+  /** Leading plan weeks that would fall before this week; 0 when the plan fits. */
+  weeksShort: number;
+};
+
+/**
+ * Place a `weeks`-long plan so its last week is the week of `eventDate`,
+ * seen on `today` (the user's date). Throws a RangeError for a past event.
+ *
+ * Plan days after the event in its week fall outside `from`–`to`, and so do
+ * the first `weeksShort` weeks when the plan doesn't fit before the event;
+ * whether to accept that drop is the caller's choice.
+ */
+export function placeBeforeEvent(eventDate: string, weeks: number, today: string): EventPlacement {
+  if (!Number.isInteger(weeks) || weeks < 1) {
+    throw new RangeError(`weeks must be a positive integer, got ${weeks}`);
+  }
+  if (toUtc(eventDate) < toUtc(today)) {
+    throw new RangeError(`the event is in the past: ${eventDate} is before ${today}`);
+  }
+  const eventMonday = snapToMonday(eventDate);
+  const thisMonday = snapToMonday(today);
+  const startMonday = addDays(eventMonday, -(weeks - 1) * 7);
+  const weeksAvailable = Math.round((toUtc(eventMonday) - toUtc(thisMonday)) / (7 * DAY_MS)) + 1;
+  const weeksShort = Math.max(0, weeks - weeksAvailable);
+  return {
+    startMonday,
+    from: weeksShort > 0 ? thisMonday : startMonday,
+    to: eventDate,
+    weeksAvailable,
+    weeksShort,
+  };
+}

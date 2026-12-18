@@ -6,7 +6,8 @@ import { commentsRepo, type CommentSummary, type WorkoutComment } from "@/lib/co
 import { coaching } from "@/lib/coaching";
 import { displayName } from "@/lib/display-name";
 import { plansRepo, type ApplyPreview, type ApplyResult } from "@/lib/plans-repo";
-import { addDays } from "@/lib/plan-dates";
+import { eventsRepo, type CalendarEvent } from "@/lib/events";
+import { addDays, placeBeforeEvent, type EventPlacement } from "@/lib/plan-dates";
 import { sameWeekdayIn, weeklyDates } from "@/lib/workout-copies";
 import { withoutExerciseDone } from "@/lib/workout-structure";
 import {
@@ -243,7 +244,95 @@ export const calendarPlans = {
       createdBy: scope.viewerId,
     });
   },
+
+  /**
+   * What applying the viewer's plan to end on an event of this calendar
+   * would add and skip: the plan's last week is the event's week, and plan
+   * days after the event are left out. Null when the plan isn't the
+   * viewer's, or the event isn't an upcoming one on this calendar (a
+   * trainer can pick only their student's events, and only reads them).
+   *
+   * When the plan is longer than the time left it is "too-short" unless
+   * `startThisWeek` accepts dropping its first weeks.
+   */
+  async previewForEvent(
+    scope: CalendarScope,
+    planId: string,
+    eventId: string,
+    options: EventApplyOptions,
+  ): Promise<EventApplyPreview | null> {
+    const placed = await placeOnEvent(scope, planId, eventId, options);
+    if (!placed || placed.status === "too-short") return placed;
+    const preview = await plansRepo.previewApply(
+      scope.viewerId,
+      planId,
+      placed.placement.startMonday,
+      scope.ownerId,
+      placed.placement,
+    );
+    return preview && { ...placed, preview };
+  },
+
+  /** Like `previewForEvent`, but stamps the plan; nothing is written unless "applied". */
+  async applyForEvent(
+    scope: CalendarScope,
+    planId: string,
+    eventId: string,
+    options: EventApplyOptions,
+  ): Promise<EventApplyResult | null> {
+    const placed = await placeOnEvent(scope, planId, eventId, options);
+    if (!placed || placed.status === "too-short") return placed;
+    const result = await plansRepo.applyToCalendar(
+      scope.viewerId,
+      planId,
+      placed.placement.startMonday,
+      { targetUserId: scope.ownerId, createdBy: scope.viewerId },
+      placed.placement,
+    );
+    return result && { ...placed, status: "applied", result };
+  },
 };
+
+export type EventApplyOptions = {
+  /** The viewer's date; the event must be on it or later. */
+  today: string;
+  /** Accept dropping the plan's first weeks when it doesn't fit before the event. */
+  startThisWeek?: boolean;
+};
+
+type EventPlaced = {
+  event: CalendarEvent;
+  /** The plan's length. */
+  weeks: number;
+  placement: EventPlacement;
+};
+
+export type EventApplyPreview =
+  | (EventPlaced & { status: "too-short" })
+  | (EventPlaced & { status: "ready"; preview: ApplyPreview });
+
+export type EventApplyResult =
+  | (EventPlaced & { status: "too-short" })
+  | (EventPlaced & { status: "applied"; result: ApplyResult });
+
+/** Load the event (on this calendar) and the plan (the viewer's), and place one before the other. */
+async function placeOnEvent(
+  scope: CalendarScope,
+  planId: string,
+  eventId: string,
+  { today, startThisWeek = false }: EventApplyOptions,
+): Promise<(EventPlaced & { status: "too-short" }) | (EventPlaced & { status: "ready" }) | null> {
+  const [event, plan] = await Promise.all([
+    eventsRepo.find(scope.ownerId, eventId),
+    plansRepo.findById(scope.viewerId, planId),
+  ]);
+  if (!event || !plan || event.date < today) return null;
+  const placement = placeBeforeEvent(event.date, plan.weeks, today);
+  const placed = { event, weeks: plan.weeks, placement };
+  return placement.weeksShort > 0 && !startThisWeek
+    ? { ...placed, status: "too-short" }
+    : { ...placed, status: "ready" };
+}
 
 /**
  * Check-ins seen through a calendar scope. The owner reads their own rows;

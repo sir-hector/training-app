@@ -37,6 +37,12 @@ export const eventsRepo = {
       .orderBy(asc(events.date), asc(events.name), asc(events.id));
   },
 
+  /** Null when the event isn't the owner's. */
+  async find(userId: string, id: string): Promise<CalendarEvent | null> {
+    const [row] = await db.select().from(events).where(matches(userId, id)).limit(1);
+    return row ?? null;
+  },
+
   async create(userId: string, fields: EventFields): Promise<CalendarEvent> {
     const [row] = await db
       .insert(events)
@@ -79,6 +85,14 @@ export const calendarEvents = {
   /** Every event on `today` or later, nearest first: the countdown list. */
   upcoming(scope: CalendarScope, today: string): Promise<CalendarEvent[]> {
     return eventsRepo.upcoming(scope.ownerId, today);
+  },
+
+  /**
+   * One event on this calendar, or null when it is on another (so a trainer
+   * can only ever pick their student's events, read-only).
+   */
+  find(scope: CalendarScope, id: string): Promise<CalendarEvent | null> {
+    return eventsRepo.find(scope.ownerId, id);
   },
 
   /** Null for a trainer: only the owner adds events. */
@@ -144,4 +158,47 @@ export async function nextEventsOfStudents(
     .where(and(inArray(events.userId, [...studentIds]), gte(events.date, today)))
     .orderBy(asc(events.userId), asc(events.date), asc(events.name), asc(events.id));
   return new Map(rows.map(({ userId, ...event }) => [userId, event]));
+}
+
+/** An event offered when a plan is applied to end on it. */
+export type EventOption = Pick<CalendarEvent, "id" | "date" | "name" | "kind">;
+
+/**
+ * Every upcoming event (on `today` or later) of each active student, keyed
+ * by student id, nearest first, in one query. Like `nextEventsOfStudents`,
+ * it joins the trainer's **active** coaching relationships, so a student
+ * who has left (or never was one) is not in the result.
+ */
+export async function upcomingEventsOfStudents(
+  trainerId: string,
+  studentIds: readonly string[],
+  today: string,
+): Promise<Map<string, EventOption[]>> {
+  if (studentIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      userId: events.userId,
+      id: events.id,
+      date: events.date,
+      name: events.name,
+      kind: events.kind,
+    })
+    .from(events)
+    .innerJoin(
+      coachingRelationships,
+      and(
+        eq(coachingRelationships.studentId, events.userId),
+        eq(coachingRelationships.trainerId, trainerId),
+        isNull(coachingRelationships.endedAt),
+      ),
+    )
+    .where(and(inArray(events.userId, [...studentIds]), gte(events.date, today)))
+    .orderBy(asc(events.date), asc(events.name), asc(events.id));
+  const byStudent = new Map<string, EventOption[]>();
+  for (const { userId, ...event } of rows) {
+    const list = byStudent.get(userId) ?? [];
+    list.push(event);
+    byStudent.set(userId, list);
+  }
+  return byStudent;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchPlanToCalendar, type DatedWorkout } from "./index";
+import { matchPlanToCalendar, splitByWindow, type DatedWorkout } from "./index";
 
 const range = { from: "2032-02-02", to: "2032-02-15" };
 const w = (date: string, type: DatedWorkout["type"], id = "") => ({ date, type, id });
@@ -69,5 +69,26 @@ describe("matchPlanToCalendar", () => {
     const result = matchPlanToCalendar(planned, existing, range);
     expect(result.skipped.map((p) => p.id)).toEqual(["a", "b"]);
     expect(result.toInsert).toEqual([]);
+  });
+});
+
+describe("splitByWindow", () => {
+  it("keeps the planned workouts inside the window and counts the rest on each side", () => {
+    const planned = [
+      w("2032-02-01", "run", "before"),
+      w("2032-02-02", "gym", "first"),
+      w("2032-02-08", "run", "event day"),
+      w("2032-02-09", "bike", "after"),
+      w("2032-02-10", "run", "after too"),
+    ];
+    const split = splitByWindow(planned, { from: "2032-02-02", to: "2032-02-08" });
+    expect(split.inside.map((p) => p.id)).toEqual(["first", "event day"]);
+    expect(split.before).toBe(1);
+    expect(split.after).toBe(2);
+  });
+
+  it("keeps everything when the window covers it", () => {
+    const planned = [w("2032-02-02", "gym"), w("2032-02-15", "run")];
+    expect(splitByWindow(planned, range)).toEqual({ inside: planned, before: 0, after: 0 });
   });
 });

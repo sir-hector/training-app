@@ -45,7 +45,7 @@ The optional detail of a workout: exercises with sets for strength work, repeats
 _Avoid_: Details, program
 
 **Plan**:
-A reusable multi-week program of plan days that can be applied to a calendar starting on a Monday: the owner's own, or a student's, where it creates assigned workouts.
+A reusable multi-week program of plan days that can be applied to a calendar starting on a Monday, or so that it ends on an event (its last week is the event's week; plan days after the event are left out): the owner's own calendar, or a student's, where it creates assigned workouts.
 _Avoid_: Template, program, block
 
 **Plan day**:
