@@ -76,7 +76,7 @@ export default async function StudentsPage() {
         <ul className="flex flex-col gap-2" aria-label="Your students">
           {students.map((s) => (
             <li key={s.relationship.id} className="bg-card rounded-xl border p-3 sm:p-4">
-              <StudentRow insight={s} timeZone={timeZone}>
+              <StudentRow insight={s} timeZone={timeZone} today={today}>
                 <EndCoachingButton
                   relationshipId={s.relationship.id}
                   otherName={displayName(s.relationship.student)}
