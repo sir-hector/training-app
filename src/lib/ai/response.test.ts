@@ -27,6 +27,13 @@ describe("DRAFT_REPLY_JSON_SCHEMA", () => {
     );
     expect(unsupported).toEqual([]);
   });
+
+  it("puts no numeric bounds or array lengths in the schema", () => {
+    // Gemini refuses such a schema as having "too many states for serving";
+    // the Zod schema enforces the limits instead.
+    const used = keywordsOf(DRAFT_REPLY_JSON_SCHEMA);
+    for (const k of ["minimum", "maximum", "minItems", "maxItems"]) expect(used.has(k)).toBe(false);
+  });
 });
 
 describe("geminiFailure", () => {

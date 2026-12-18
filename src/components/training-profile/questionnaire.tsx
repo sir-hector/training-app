@@ -130,7 +130,7 @@ function Choices<T extends string>({
               onChange={() => onChange(option)}
               className="accent-primary size-4 shrink-0 outline-none"
             />
-            {labels[option]}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{labels[option]}</span>
           </label>
         ))}
       </div>
