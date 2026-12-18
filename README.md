@@ -254,6 +254,31 @@ Tests never reach Strava: integration tests stub `fetch` with an in-memory Strav
 (`src/lib/strava/fake-strava.ts`), and the e2e suite starts a second server with fake `STRAVA_*`
 values (see `e2e/strava-server.ts`) and seeds a connection straight into the database.
 
+## Email
+
+Coaching requests send short emails through [Resend](https://resend.com): to the addressee when a
+request arrives (link to Students), and to the student when it is accepted or declined (link to
+Settings). The sender is in `src/lib/email`, the messages in `src/lib/coaching/emails.ts`. Emails
+go out after the response (Next's `after`), so a slow or failing send never delays or fails the
+action; failures are logged and reported to Sentry.
+
+Without `RESEND_API_KEY` nothing is sent: each would-be email is logged as
+`[email] not sent (RESEND_API_KEY is unset): to=… subject=…`. Local dev, CI and e2e run like this,
+so keep the key out of `.env.local` unless you mean to send real mail, and out of GitHub secrets.
+
+| Variable         | What it is                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `RESEND_API_KEY` | Resend → API Keys, "Sending access" for the verified domain. Turns sending on.                  |
+| `EMAIL_FROM`     | Sender on the verified domain, e.g. `Inlane <noreply@mail.example.com>`. Required with the key. |
+
+Links in emails are built from `AUTH_URL`.
+
+```bash
+flyctl secrets set -a training-app-hector \
+  RESEND_API_KEY=<resend api key> \
+  EMAIL_FROM="Inlane <noreply@mail.example.com>"
+```
+
 ## Project layout
 
 ```
