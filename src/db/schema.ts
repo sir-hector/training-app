@@ -20,6 +20,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 import { COMMENT_BODY_MAX_LENGTH } from "@/lib/comments/body";
+import { EVENT_DISTANCE_M, EVENT_KINDS, EVENT_NAME_MAX_LENGTH } from "@/lib/events/kinds";
 import { PLAN_MAX_WEEKS } from "@/lib/plan-dates";
 import { FEEDBACK_LIMITS } from "@/lib/workout-feedback";
 import type { WorkoutStructure } from "@/lib/workout-structure";
@@ -498,3 +499,47 @@ export const stravaActivities = pgTable(
 
 export type StravaConnection = typeof stravaConnections.$inferSelect;
 export type StravaActivity = typeof stravaActivities.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Events: a race, test or other date a user trains for, shown on their
+// calendar with a countdown (see CONTEXT.md). Not a workout: never done, no
+// feedback, not in stats. Only the owner writes them; their trainer reads
+// them. Access goes through `lib/events`.
+// ---------------------------------------------------------------------------
+
+export const eventKindEnum = pgEnum("event_kind", EVENT_KINDS);
+
+export const events = pgTable(
+  "events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Day precision, stored as a DATE; read/written as "YYYY-MM-DD". */
+    date: date("date", { mode: "string" }).notNull(),
+    name: text("name").notNull(),
+    kind: eventKindEnum("kind").notNull(),
+    /** A race's distance in metres (entered in km); null for every other kind. */
+    distanceM: integer("distance_m"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index("events_user_id_date_idx").on(t.userId, t.date),
+    check(
+      "events_name_length",
+      sql`char_length(${t.name}) between 1 and ${sql.raw(String(EVENT_NAME_MAX_LENGTH))}`,
+    ),
+    check(
+      "events_distance_m_race_only",
+      sql`${t.distanceM} is null or (${t.kind} = 'race' and ${t.distanceM} between ${sql.raw(String(EVENT_DISTANCE_M.min))} and ${sql.raw(String(EVENT_DISTANCE_M.max))})`,
+    ),
+  ],
+);
+
+export type CalendarEvent = typeof events.$inferSelect;

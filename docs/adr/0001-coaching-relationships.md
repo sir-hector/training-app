@@ -6,6 +6,8 @@ A **coaching request** is addressed to an email and matched to a user only when 
 
 Data access changes from "only your own rows" to "your own rows, plus your students' rows where the relationship grants it". The student stays in control of their calendar: a trainer can see everything and add **assigned workouts**, can edit or delete only workouts they added, and never marks anything done. Every workout records who created it so this can be enforced and shown.
 
+**Events** (the races and tests a student trains for) are the student's alone to add, edit and delete; the trainer sees them, and their countdown, read-only. They are the student's goals, not the trainer's plan, so unlike assigned workouts there is nothing for the trainer to add.
+
 Body weight is the exception to "see everything": it is private by default and the student opts in per relationship (**weight sharing**, `share_weight` on the relationship); the trainer's check-in read masks the column in SQL until then, so it never reaches their browser.
 
 ## Considered Options
