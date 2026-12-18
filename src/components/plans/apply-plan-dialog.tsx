@@ -546,7 +546,9 @@ function ApplyBody({
             ? "Adding…"
             : nothingToAdd
               ? "Nothing to add"
-              : `Add ${plural(toAdd, "workout")}`}
+              : placement === "event" && !eventLoaded
+                ? "Add workouts"
+                : `Add ${plural(toAdd, "workout")}`}
         </Button>
       </DialogFooter>
     </>
